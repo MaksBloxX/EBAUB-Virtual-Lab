@@ -638,7 +638,6 @@
       if (!scroller) return;
       let base = 1, pinchStart = 0;
       scroller.addEventListener("wheel", (e) => {
-        if (!e.ctrlKey) return;
         e.preventDefault();
         setZoom((window._zoom || 1) * Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY);
       }, { passive: false });

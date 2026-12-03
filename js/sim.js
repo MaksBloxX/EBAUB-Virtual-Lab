@@ -5,7 +5,7 @@
    ═══════════════════════════════════════════════════════════════ */
 (function () {
   "use strict";
-  const { EL, ELS, clamp, state, RANGES, on, emit, toast, uid, segSVG } = window.EBAUB;
+  const { EL, ELS, clamp, state, RANGES, on, emit, toast, uid, segSVG, blip } = window.EBAUB;
 
   /* ═════════════ 1. IC catalogue ═════════════ */
   const IC_DEFS = {
@@ -509,7 +509,7 @@
       const segVal = part.st.segDisplay || "8";
       body.innerHTML = `<span style="font:800 22px/1 'JetBrains Mono',monospace;color:#ff6a55;text-shadow:0 0 8px rgba(255,80,60,.6)">${segVal}</span>`;
     }
-    if (body) wrap.appendChild(body);
+    if (body) { body.classList.add("discbody"); body.dataset.part = part.id; body.style.pointerEvents = "auto"; if (part.type !== "sw" && part.type !== "dipsw") body.style.cursor = "grab"; wrap.appendChild(body); }
     layer.appendChild(wrap);
 
     /* legs/pins */
@@ -538,25 +538,33 @@
       layer.appendChild(pin);
     }
     /* drag to move */
-    if (body && (part.type === "sw" || part.type === "dipsw" || part.type === "seg7")) {
-      makeDraggable(body, part);
-    }
+    if (body) makeDraggable(body, part, wrap);
   }
-  function makeDraggable(body, part) {
+  function makeDraggable(body, part, wrap) {
+    let suppressClick = false;
+    body.addEventListener("click", (e) => { if (suppressClick) { e.preventDefault(); e.stopImmediatePropagation(); suppressClick = false; } }, true);
     body.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      suppressClick = false;
       const start = { x: e.clientX, y: e.clientY };
       let moved = false;
       const onMove = (ev) => {
         if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 8) return;
         moved = true;
         body.style.opacity = ".55";
+        const scale = window.EBAUB.boardBox().scale;
+        wrap.style.transform = `translate(${(ev.clientX - start.x) / scale}px,${(ev.clientY - start.y) / scale}px)`;
       };
       const onUp = (ev) => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
         body.style.opacity = "";
+        wrap.style.transform = "";
         if (!moved) return;
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 250);
         const bb = window.EBAUB.boardBox();
         const dx = (ev.clientX - start.x) / bb.scale;
         const dy = (ev.clientY - start.y) / bb.scale;

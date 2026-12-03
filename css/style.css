@@ -825,3 +825,7 @@ body.learn-mode .curr-main{overflow:auto}
 #dataGrid .dcell .bit::after { content:" · 0"; color:#c7c2b5; }
 #dataGrid .dcell:has(.tgl[aria-checked="true"]) .bit::after { content:" · 1"; color:#71e9a0; }
 #dataGrid .tgl:focus-visible { outline:3px solid #ffda65; outline-offset:4px; }
+
+/* A circuit is an interactive canvas, not selectable page text. */
+#board, #board * { user-select:none; -webkit-user-select:none; -webkit-user-drag:none; }
+#board .dipbody, #board .discbody { touch-action:none; }
