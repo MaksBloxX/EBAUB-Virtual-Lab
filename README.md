@@ -1,1 +1,189 @@
-# EBAUB-Virtual-Lab
+# EBAUB Virtual Lab — SB-700 Analog/Digital Trainer
+> **Department of Computer Science & Engineering** · EXIM Bank Agricultural University Bangladesh
+
+![logo](assets/logo.png)
+
+## 🎯 Mission
+
+প্রতিটি CSE শিক্ষার্থী যেন **হাতে-কলমে ডিজিটাল লজিক** শেখে — বিনা খরচে, বিনা ক্ষতিতে।
+একটা ভৌত ল্যাব-বেঞ্চে একসাথে ৬০ জন বসতে পারে না, IC পুড়ে গেলে বদলাতে সময় লাগে, রাত ২টায় ল্যাব খোলা থাকে না।
+এই ভার্চুয়াল বেঞ্চে প্রত্যেকে **নিজের গতিতে** সার্কিট বানাতে পারে, ভুল করতে পারে, মাপতে পারে, আর **প্রমাণ** করতে পারে।
+
+| | |
+|---|---|
+| **Understand** | প্রতিটি ল্যাবে aim + ধাপে ধাপে বাংলা নির্দেশনা |
+| **Build** | SB-700 বোর্ডের হুবহু layout — real DIP IC, click/drag wiring |
+| **Measure** | DVM · probe · scope · mA meter — যন্ত্রপাতি যা করে, সেটাই দেখায় |
+| **Prove** | Run test নিজে সব input চালিয়ে truth table auto-check করে |
+
+**EXIM Bank Agricultural University Bangladesh (EBAUB)**
+Department of CSE/EEE · Virtual Lab initiative · Version 2.0
+
+An interactive, browser-based replica of the **SB-700 Portable Analog/Digital Laboratory**
+trainer board pictured in the reference photos — rebuilt as a working simulator for
+EBAUB students, with a TinkerCAD-style parts tray, an 11-lab syllabus curriculum with a Learn mode,
+live measurements and auto-checked tests.
+
+---
+
+## ✨ v2.0 — TinkerCAD-শৈলী ওয়ার্কফ্লো + ১১ ল্যাব সিলেবাস
+
+* 🧩 **Parts tray** — ২২টি পার্ট, ৪ ক্যাটাগরি (Logic Gates · Arithmetic/Data · Sequential · Discrete), লাইভ সার্চ
+* 🖱 **Mode tabs** — **Select · Wire · Move**. ওয়্যার কেবল *Wire* মোডে বসে (TinkerCAD-এর মতো), IC বডি ধরে *Move*-এ টেনে সরানো যায়
+* 🎨 **৮ রঙের জাম্পার** — palette থেকে বেছে নাও বা কীবোর্ডে `1`–`8`
+* 🆔 **আসল IC নাম** — SN7400/7408/7432/7486/7400T(XNOR)/7404/7402/7427/7474/7495/74160/74193/7483/7485/74151/74138/74157 — প্রতিটি গেট/ফাংশন আলাদা নামে
+* 📚 **Learn সিস্টেম** — প্রতি ল্যাবে বাংলা+ইংরেজি কনসেপ্ট, সূত্র, apparatus, ধাপে ধাপে build, K-Map explorer
+* 🧪 **নতুন ১১ ল্যাব (সিলেবাস অনুযায়ী)** — AND/OR/NOT · NAND/NOR/XOR/XNOR · Half & Full Adder · Half & Full Subtractor · Boolean & K-Map · MUX/DEMUX · Encoder/Decoder · Code Converter · Latch & Flip-Flop · Counter · Shift Register
+* ✅ **প্রতিটির Auto-setup + Run test** — সিমুলেটর নিজে ইনপুট চালিয়ে স্কোর দেয় (১১/১১ পাস)
+
+### সিলেবাস ম্যাপিং
+
+| # | ল্যাব | IC / পার্ট | টেস্ট |
+|---|------|-----------|-------|
+| 01 | AND, OR, NOT | 7408 · 7432 · 7404 | 4/4 truth-table |
+| 02 | NAND, NOR, XOR, XNOR | 7400 · 7402 · 7486 · 7400T | 4/4 truth-table |
+| 03 | Half & Full Adder | 7486 + 7408 · 7483 | 4/4 (S, C) |
+| 04 | Half & Full Subtractor | 7486 + 7408 | 4/4 (D, B) |
+| 05 | Boolean & K-Map | 7400/7408/7432 + K-Map solver | 4/4 |
+| 06 | MUX & DEMUX | 74151 (8:1) | 4/4 select→Y |
+| 07 | Encoder & Decoder | 74138 (3:8) | 3/3 active-LOW |
+| 08 | Code Converters | 7486 (Binary→Gray) | 8/8 |
+| 09 | Latches & Flip-Flops | 7474 (dual D-FF) | 4/4 edge+memory |
+| 10 | Counters | 74160 decade · 74193 up/down | 2/2 wrap/clear |
+| 11 | Shift Registers | 7495 (4-bit) | 3/3 shift semantics |
+
+## ✨ v1.1 — নতুন যা যোগ হলো
+
+* 🖼 **সত্যিকারের EBAUB CSE logo** — header + Mission document-এ
+* 🔌 **Real DIP IC** — metal legs, notch, pin-1 dot, laser marking (`SN7400 EBAUB`)
+* ⚡ **Schematic view** — auto-generated IEEE/ANSI circuit diagram:
+  real gate symbol (NAND/AND/OR/XOR/NOT/D-FF), **switch symbol**, 330 Ω + LED output, +5V/GND rails,
+  HIGH = green glowing wire, floating = dashed, live logic chips, **SVG download**
+* 🎯 **Mission strip + Mission document** — mission, 4 SMART objectives, live progress, grading note
+* 🎚 **Real bat-handle toggle switches** (DATA / LEVEL) — chrome lever + hex washer
+* ✅ **All 11 labs auto-checked** — exp 1, 2, 10, 11 now have sequence tests too
+
+## ▶ Run it
+
+No build step, no server-side code, no dependencies — 100 % static.
+
+```bash
+# from this folder
+python3 -m http.server 8000
+# then open http://localhost:8000
+```
+
+You can also just open `index.html` in a browser (or drag it anywhere static —
+GitHub Pages, Netlify, Vercel, university web space).
+
+---
+
+## 🖥 What's on the board (matching the real SB-700)
+
+| Section | Behaviour |
+|---|---|
+| **Power & Indicators** | master rocker (key `P`), 4 rail LEDs, SHORT-warning banner |
+| **DC Power Supply** | adjustable **+V (0…+5 V)** and **−V (0…−5 V)** knobs, +VCC / +5V / GND / −5V / −VCC sockets |
+| **3-State Logic Probe** | HIGH / LOW / BAD (=float) LEDs + 7-segment H/L/F display |
+| **Function Generator** | sine / square / triangle / ramp, 10 Hz–100 kHz, amplitude knob, live frequency readout |
+| **25-pin D connectors (A/B)** | every pin is wire-able |
+| **8-bit LED display** | LED + socket per bit |
+| **Breadboard** | 3 × 830 tie-points — click-click or drag to wire, 8 jumper colours (`1`–`8`) |
+| **Current meter** | analog mA needle that reacts to placed ICs |
+| **Speaker** | real Web-Audio tone when you route the FG output to it |
+| **DVM** | 4 ranges (200 m / 2 / 20 / 200 V), floating pins read `----` |
+| **Flip-Flop** | two independent D flip-flops (VCC/GND + CLR, D, CLK, PRE → Q, Q̄) |
+| **Input/Output** | BNC + banana posts |
+| **Pulse / Level / Data switches** | momentary clock pulses, ±5 V level toggle, 8 data bits |
+
+## 🧰 Parts tray — ২২টি পার্ট
+
+| Category | Parts |
+|---|---|
+| **Logic Gates** | `7400` NAND ×4 · `7408` AND ×4 · `7432` OR ×4 · `7486` XOR ×4 · `7400T` XNOR ×4 · `7404` NOT ×6 · `7402` NOR ×4 · `7427` NOR ×3 |
+| **Arithmetic / Data** | `7483` 4-bit adder · `7485` 4-bit comparator · `74151` 8:1 MUX · `74138` 3:8 decoder · `74157` quad 2:1 MUX |
+| **Sequential** | `7474` dual D-FF · `7495` 4-bit shift register · `74160` decade counter · `74193` up/down counter |
+| **Discrete** | Switch · LED · 330 Ω · +5V stub · GND stub · 7-seg display · DIP-4 switch |
+
+**TinkerCAD-style flow:** 🧩 tray → search → click a part → click the breadboard to seat it.
+Then **Wire** mode to draw jumpers (pick a colour first), **Move** mode to drag an IC
+(pins re-register automatically, attached wires follow), **Select** mode to delete.
+
+Pin numbers follow the real DIP datasheets — pin *n/2* = GND, pin *n* = VCC (14-pin DIP,
+16-pin DIP handled automatically).
+
+---
+
+## 🧪 Curriculum — ১১টি ল্যাব (CSE Digital Logic syllabus)
+
+Exp ট্যাব খুললে বাঁ দিকে ল্যাব-লিস্ট, ডানে দুটি view:
+
+* **📖 Learn first** — aim, বাংলা কনসেপ্ট কার্ড, সূত্র, apparatus, ধাপে ধাপে build instructions, K-Map explorer (ল্যাব ৫)
+* **🔧 Start building** — বোর্ডে সরাসরি কাজ, উপরে **Auto-setup · Run test · Clear board**
+
+Each lab has:
+
+* **⚡ Auto-setup** — seats the IC, wires power/inputs/outputs automatically
+* **Run test** — the simulator flips every input combination itself and ticks the live truth table (red ✗ / green ✓)
+* **Circuits persist** — your wiring auto-saves in `localStorage`; Save/Load JSON also works
+* **Circuit Doctor** (Net Monitor tab) — checks power rails, IC VCC/GND, floating inputs, shorts
+
+## 📱 Screen sizes & mobile
+
+* **Fit-to-screen:** the breadboard auto-scales to the free area between the top bar and
+  the dock. Verified 1024×768 → 1920×1080 with no overlap.
+* **Short laptops (720p/768p):** the mission strip compacts, the dock slims to 220–250 px,
+  and the page scrolls vertically so the board never drops below a readable 0.42×.
+* **Zoom:** `Ctrl` + wheel (trackpad pinch) or **two-finger pinch** on the board scales
+  0.6×–2.6× without fighting the auto-fit.
+* **Phones:** portrait shows a compact board (0.28×) with the dock below; landscape
+  collapses the dock to a 132 px strip so the breadboard gets the height. All wiring,
+  tray and tests work with touch.
+
+## ⌨️ Shortcuts
+
+`P` power · `Esc` cancel wire/selection · `Ctrl+Z` / `Ctrl+Y` undo/redo ·
+`1`–`8` jumper colour · click a wire to delete it.
+
+---
+
+## 📁 Structure
+
+```
+index.html          layout of the SB-700 panel
+css/style.css       panel, modules, dock, responsive rules
+js/core.js          state, utils, 7-segment renderer, audio, bus
+js/board.js         breadboard/DB25/LEDs/switches/knobs + pin registry
+js/sim.js           union-find net solver, IC & FF models, conflicts
+js/wiring.js        click/drag wiring, colours, undo/redo
+js/instruments.js   DVM, mA meter, probe, scope, speaker
+js/labs.js          legacy v1 experiments (kept for reference)
+js/curriculum.js    v2.0 — 11 syllabus labs, learn content, auto-setup, tests
+js/curriculum-ui.js curriculum UI — lab list, learn/build views, K-Map, scoring
+js/app.js           main loop, parts tray, doctor, save/load, fit + zoom
+js/schematic.js     auto IEEE schematic + SVG download
+assets/logo.png     official EBAUB CSE logo
+```
+
+## 🖼 Replacing the logo
+
+Drop the official EBAUB logo as **`assets/logo.png`** — the header picks it up
+automatically (the built-in shield is only a placeholder until then).
+
+---
+
+## ⚖️ Credits & licence
+
+* Board layout, silkscreen wording and section arrangement are modelled on the
+  physical **SB-700 Portable Analog/Digital Laboratory CE** trainer in the
+  university lab (reference photographs supplied by the lab).
+* Feature inspiration: the FEC DLD Virtual Lab and EEE Virtual Lab community
+  projects. **All code, graphics and text in this project are original** — no
+  source has been copied from those sites (their licences restrict redistribution).
+* © 2026 EXIM Bank Agricultural University Bangladesh — built for teaching.
+  You are free to reuse it inside EBAUB courses; for outside distribution please
+  keep the EBAUB credit line.
+
+### Custom design
+
+Experiments প্যানেলের **Custom design** বাটনে ক্লিক করলে স্বাধীনভাবে সার্কিট তৈরি করা যায়। Parts tray থেকে কম্পোনেন্ট বেছে breadboard-এ বসান, Wire মোডে সংযোগ দিন এবং পাওয়ার চালু করে আউটপুট যাচাই করুন। **Curriculum-এ ফেরো** দিয়ে ল্যাবে ফিরে যাওয়া যায়।
