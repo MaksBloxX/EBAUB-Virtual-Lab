@@ -207,7 +207,7 @@
     let html = "";
     for (let i = 0; i < 8; i++) {
       html += `<div class="dcell">
-        <div class="tgl" id="dsw${i}" role="switch" aria-checked="false" tabindex="0" data-i="${i}"><i></i></div>
+        <div class="tgl" id="dsw${i}" role="switch" aria-checked="false" tabindex="0" data-i="${i}" aria-label="Data switch ${i}: চাপলে ০ ও ১ বদলাবে" title="সুইচ ${i}: চাপলে ০ ও ১ বদলাবে"><i></i></div>
         <span class="bit">${i}</span>
         <i class="pin" data-node="SW${i}" data-pin="SW${i}"></i>
       </div>`;

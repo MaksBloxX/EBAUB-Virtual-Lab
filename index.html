@@ -36,9 +36,9 @@
     <button class="ib" id="undoB" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
     <button class="ib" id="redoB" title="Redo (Ctrl+Y)" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
     <span class="sep hide-m"></span>
-    <button class="ib hide-m" id="zoB" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M20 20l-4-4"/></svg></button>
-    <button class="ib hide-m" id="ziB" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M11 8v6M20 20l-4-4"/></svg></button>
-    <button class="ib" id="fitB" title="Fit board to screen" aria-label="Fit board"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <button class="ib" id="zoB" title="বোর্ড ছোট করুন" aria-label="Zoom out"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M20 20l-4-4"/></svg></button>
+    <button class="ib" id="ziB" title="বোর্ড বড় করুন" aria-label="Zoom in"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M11 8v6M20 20l-4-4"/></svg></button>
+    <button class="ib" id="fitB" title="পুরো বোর্ড দেখুন" aria-label="Fit board"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     <span class="sep"></span>
     <button class="ib tog" id="guideB" title="Panel guide — identify every section"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg></button>
     <button class="ib" id="trayB" title="Parts tray — place ICs on the breadboard"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="10" rx="2"/><path d="M8 7V4m4 3V4m4 3V4M8 20v-3m4 3v-3m4 3v-3"/></svg></button>
@@ -69,7 +69,7 @@
     </div>
     </div><!-- /missionwrap -->
  <div id="boardScroll">
-  <div id="boardOuter">
+  <div id="boardSizer"><div id="boardOuter">
   <div id="board" aria-label="SB-700 virtual trainer board">
 
     <!-- title band -->
@@ -276,7 +276,7 @@
     <svg id="ghostLayer" viewBox="0 0 1400 1250" preserveAspectRatio="none"></svg>
 
   </div><!-- /board -->
-  </div><!-- /boardOuter -->
+  </div><!-- /boardOuter --></div><!-- /boardSizer -->
  </div><!-- /boardScroll -->
 
 

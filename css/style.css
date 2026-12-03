@@ -816,3 +816,12 @@ body.learn-mode .curr-main{overflow:auto}
 @media (max-height:860px) and (min-width:761px){
   body.learn-mode{--dockH:min(66vh, 520px)}
 }
+
+/* Zoom uses a real-sized scrollable canvas rather than a transformed flex item. */
+#boardScroll { display:block; overflow-x:auto; overscroll-behavior-x:contain; }
+#boardSizer { position:relative; margin:0 auto; }
+#boardOuter { position:absolute; left:0; top:0; transform-origin:top left; }
+#dataGrid .tgl::selection { background:transparent; }
+#dataGrid .dcell .bit::after { content:" · 0"; color:#c7c2b5; }
+#dataGrid .dcell:has(.tgl[aria-checked="true"]) .bit::after { content:" · 1"; color:#71e9a0; }
+#dataGrid .tgl:focus-visible { outline:3px solid #ffda65; outline-offset:4px; }

@@ -113,8 +113,8 @@
             <p class="learn-aim"><b>🎯 Aim:</b> ${lab.aim}</p>
           </div>
           <div class="learn-actions">
-            <button class="btn primary" id="startBuild">⚡ Start building</button>
-            <button class="btn" id="gotLearn">📖 Learn first</button>
+            <button class="btn primary" id="startBuild">⚡ সার্কিট তৈরি করুন</button>
+            <button class="btn" id="gotLearn">📖 আগে শিখি</button>
           </div>
         </div>
 
@@ -133,7 +133,7 @@
         ${lab.no === 5 ? `<div id="kmapHost"></div>` : ""}
         <div class="card learn-next">
           <h4>➡️ প্রস্তুত তো?</h4>
-          <p>সার্কিট নিজে বানাও বা Auto-setup চাপো — সিমুলেটর IC বসিয়ে তার লাগিয়ে দেবে।</p>
+          <p>নিজে সার্কিট বানান, অথবা অটো সেটআপ চাপুন। তারপর পরীক্ষা করুন বোতামে ফল দেখুন।</p>
           <button class="btn primary" id="startBuild2">এখনই শুরু করি →</button>
         </div>
       </div>`;
@@ -146,9 +146,9 @@
           <h3 style="margin-top:4px">${String(lab.no).padStart(2, "0")} · ${lab.title}<small>${lab.aim}</small></h3>
         </div>
         <div class="exp-actions">
-          ${lab.setup ? `<button class="btn primary" id="btnSetup">⚡ Auto-setup</button>` : ""}
-          ${(lab.table || lab.seqTest) ? `<button class="btn" id="btnTest">Run test</button>` : ""}
-          <button class="btn ghost danger" id="btnClear">Clear board</button>
+          ${lab.setup ? `<button class="btn primary" id="btnSetup">⚡ অটো সেটআপ</button>` : ""}
+          ${(lab.table || lab.seqTest) ? `<button class="btn" id="btnTest">পরীক্ষা করুন</button>` : ""}
+          <button class="btn ghost danger" id="btnClear">বোর্ড খালি করুন</button>
           <button class="btn ghost sm" id="btnHelp2">?</button>
         </div>
       </div>

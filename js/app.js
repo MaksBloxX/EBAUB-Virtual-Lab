@@ -20,18 +20,32 @@
 
   /* ═════════ fit-to-screen ═════════ */
   function applyScale(sc) {
-    const outer = EL("#boardOuter");
-    sc = Math.max(0.2, Math.min(1.6, sc));
-    outer.style.transformOrigin = "top center";
+    const outer = EL("#boardOuter"), sizer = EL("#boardSizer");
+    sc = clamp(sc, 0.2, 1.6);
+    outer.style.transformOrigin = "top left";
     outer.style.transform = `scale(${sc})`;
-    outer.style.marginBottom = `${-(1228 * (1 - sc))}px`;
-    EL("#boardScroll").style.height = "auto";
+    outer.style.marginBottom = "0";
+    sizer.style.width = `${outer.offsetWidth * sc}px`;
+    sizer.style.height = `${outer.offsetHeight * sc}px`;
     window._boardScale = sc;
-    setTimeout(() => { window.EBAUB.relayoutPins(); window.EBAUB.rebuildHash(); }, 60);
+    setTimeout(() => { window.EBAUB.relayoutPins && window.EBAUB.relayoutPins(); window.EBAUB.rebuildHash && window.EBAUB.rebuildHash(); }, 60);
+  }
+  function setZoom(z, x, y) {
+    const scroller = EL("#boardScroll"), outer = EL("#boardOuter");
+    const rect = outer.getBoundingClientRect(), old = window._boardScale || 1;
+    const px = x == null ? scroller.getBoundingClientRect().left + scroller.clientWidth / 2 : x;
+    const py = y == null ? Math.max(0, Math.min(innerHeight / 2, rect.top + rect.height / 2)) : y;
+    const bx = (px - rect.left) / old, by = (py - rect.top) / old;
+    const next = clamp((window._boardScaleBase || old) * z, 0.2, 1.6);
+    window._zoom = next / (window._boardScaleBase || old);
+    applyScale(next);
+    const after = outer.getBoundingClientRect();
+    scroller.scrollLeft += after.left + bx * next - px;
+    window.scrollBy(0, after.top + by * next - py);
   }
   let lastFitMode = "auto";
   function fitBoard(mode) {
-    if (mode) lastFitMode = mode;
+    if (mode) { lastFitMode = mode; if (mode === "full") window._zoom = 1; }
     const stage = EL("#stage");
     const dockEl = EL("#dock");
     // measure the dock for real — the --dockH custom property can be a CSS min()/calc()
@@ -564,8 +578,8 @@
 
     // toolbar
     EL("#fitB").addEventListener("click", () => fitBoard("full"));
-    EL("#ziB").addEventListener("click", () => applyScale((window._boardScale || 1) + 0.1));
-    EL("#zoB").addEventListener("click", () => applyScale((window._boardScale || 1) - 0.1));
+    EL("#ziB").addEventListener("click", () => setZoom((window._zoom || 1) * 1.2));
+    EL("#zoB").addEventListener("click", () => setZoom((window._zoom || 1) / 1.2));
     EL("#trayB").addEventListener("click", (e) => openTray(e.currentTarget));
     EL("#saveB").addEventListener("click", saveJSON);
     EL("#loadB").addEventListener("click", () => EL("#fileIn").click());
@@ -622,27 +636,23 @@
     (function initBoardZoom() {
       const scroller = EL("#boardScroll");
       if (!scroller) return;
-      let base = 1, zoom = 1, pinchStart = 0;
-      const apply = (z) => {
-        zoom = clamp(z, 0.6, 2.6);
-        window._zoom = zoom;
-        applyScale((window._boardScaleBase || 1) * zoom);
-      };
+      let base = 1, pinchStart = 0;
       scroller.addEventListener("wheel", (e) => {
-        if (!e.ctrlKey) return;                 // Ctrl+wheel = zoom (trackpad pinch too)
+        if (!e.ctrlKey) return;
         e.preventDefault();
-        apply(zoom * (e.deltaY < 0 ? 1.08 : 0.93));
+        setZoom((window._zoom || 1) * Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY);
       }, { passive: false });
       scroller.addEventListener("touchstart", (e) => {
         if (e.touches.length !== 2) return;
         pinchStart = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-        base = zoom;
+        base = window._zoom || 1;
       }, { passive: true });
       scroller.addEventListener("touchmove", (e) => {
         if (e.touches.length !== 2 || !pinchStart) return;
-        const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-        apply(base * (d / pinchStart));
-      }, { passive: true });
+        e.preventDefault();
+        const a = e.touches[0], b = e.touches[1];
+        setZoom(base * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinchStart, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+      }, { passive: false });
       scroller.addEventListener("touchend", () => { pinchStart = 0; }, { passive: true });
     })();
     loop(performance.now());
