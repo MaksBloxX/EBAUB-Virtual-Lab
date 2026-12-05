@@ -18,7 +18,8 @@
     data: [0, 0, 0, 0, 0, 0, 0, 0],   // DATA switches 0..7
     level: [0, 0],      // LEVEL switches (0 → +5V, 1 → −5V)
     pulse: [0, 0],      // momentary
-    wave: 1,            // 0 sine, 1 square, 2 triangle, 3 ramp
+    wave: 1,            // legacy (all 3 waves are on separate outputs now)
+    fine: 1, fineKnob: 0, // frequency multiplier 1…10 and its knob position 0…100
     range: 2,           // 0..4 → 10Hz,100Hz,1kHz,10kHz,100kHz
     amp: 70,            // %
     dvmRange: 2,        // 0:200m 1:2V 2:20V 3:200V

@@ -10,7 +10,7 @@
   const C = () => window.CURRICULUM;
 
   let activeNo = 1;
-  let view = "learn";           // "learn" | "build" | "sandbox"
+  let view = "build";           // "learn" | "build" | "sandbox"  (start with the board visible)
   let lastExp = null;
 
   /* ─────────── persistence ─────────── */
@@ -113,8 +113,8 @@
             <p class="learn-aim"><b>🎯 Aim:</b> ${lab.aim}</p>
           </div>
           <div class="learn-actions">
-            <button class="btn primary" id="startBuild">⚡ সার্কিট তৈরি করুন</button>
-            <button class="btn" id="gotLearn">📖 আগে শিখি</button>
+            <button class="btn primary" id="startBuild">⚡ Start building</button>
+            <button class="btn" id="gotLearn">📖 Learn first</button>
           </div>
         </div>
 
@@ -133,7 +133,7 @@
         ${lab.no === 5 ? `<div id="kmapHost"></div>` : ""}
         <div class="card learn-next">
           <h4>➡️ প্রস্তুত তো?</h4>
-          <p>নিজে সার্কিট বানান, অথবা অটো সেটআপ চাপুন। তারপর পরীক্ষা করুন বোতামে ফল দেখুন।</p>
+          <p>সার্কিট নিজে বানাও বা Auto-setup চাপো — সিমুলেটর IC বসিয়ে তার লাগিয়ে দেবে।</p>
           <button class="btn primary" id="startBuild2">এখনই শুরু করি →</button>
         </div>
       </div>`;
@@ -146,9 +146,9 @@
           <h3 style="margin-top:4px">${String(lab.no).padStart(2, "0")} · ${lab.title}<small>${lab.aim}</small></h3>
         </div>
         <div class="exp-actions">
-          ${lab.setup ? `<button class="btn primary" id="btnSetup">⚡ অটো সেটআপ</button>` : ""}
-          ${(lab.table || lab.seqTest) ? `<button class="btn" id="btnTest">পরীক্ষা করুন</button>` : ""}
-          <button class="btn ghost danger" id="btnClear">বোর্ড খালি করুন</button>
+          ${lab.setup ? `<button class="btn primary" id="btnSetup">⚡ Auto-setup</button>` : ""}
+          ${(lab.table || lab.seqTest) ? `<button class="btn" id="btnTest">Run test</button>` : ""}
+          <button class="btn ghost danger" id="btnClear">Clear board</button>
           <button class="btn ghost sm" id="btnHelp2">?</button>
         </div>
       </div>
@@ -168,7 +168,7 @@
               ${(lab.apparatus || []).slice(0, 5).map((a) => `<div class="hint"><i style="background:#8b8576"></i><b>${a}</b></div>`).join("")}
             </div>
             <p class="wire-help" style="margin-top:8px">
-              <span class="kbd">Wire</span> mode → দুই পিনে ক্লিক · <span class="kbd">Move</span> → IC টানে · <span class="kbd">Ctrl</span>+<span class="kbd">Z</span> undo
+              হোল থেকে হোলে <span class="kbd">টেনে</span> তার লাগাও · তার/IC বেছে <span class="kbd">Delete</span> · <span class="kbd">Ctrl</span>+<span class="kbd">Z</span> undo
             </p>
           </div>
           ${lab.table ? renderTable(lab) : ""}

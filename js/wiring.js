@@ -164,17 +164,9 @@
     }
     layer.innerHTML = s;
     ELS("g.wgroup", layer).forEach((g) => {
-      g.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const id = g.dataset.wid;
-        const w = state.wires.find((x) => x.id === id);
-        if (!w) return;
-        pushUndo({ type: "remove", wire: JSON.parse(JSON.stringify(w)) });
-        removeWire(id, true);
-        emit("wireRemove");
-        emit("change");
-      });
+      g.addEventListener("click", (e) => { e.stopPropagation(); selectWire(g.dataset.wid); });
     });
+    if (selWire) ELS("g.wgroup", layer).forEach((g) => g.classList.toggle("sel", g.dataset.wid === selWire));
     paintPinLevels();
   }
 
@@ -203,152 +195,182 @@
   }
   function clearGhost() { const l = EL("#ghostLayer"); if (l) l.innerHTML = ""; }
 
-  /* ─────────── WIRE MODE (TinkerCAD style) ─────────── */
-  const MODE = { wire: false, drag: false };
+  /* ─────────── tools: select / wire / pan ─────────── */
+  const MODE = { wire: false, pan: false, name: "select" };
+  const MODE_MSG = {
+    select: "Select — যেকোনো হোল থেকে টেনে তার লাগাও; তার বা IC ক্লিক করে বেছে Delete চাপো",
+    wire: "Wire — একটা হোলে ক্লিক, তারপর আরেকটায় ক্লিক",
+    pan: "Pan — টেনে বোর্ড সরাও"
+  };
   function setMode(name) {
+    if (!MODE_MSG[name]) name = "select";
+    MODE.name = name;
     MODE.wire = name === "wire";
-    MODE.drag = name === "drag";
+    MODE.pan = name === "pan";
     document.body.classList.toggle("mode-wire", MODE.wire);
-    document.body.classList.toggle("mode-drag", MODE.drag);
-    if (!MODE.wire) { setSelected(null); clearGhost(); }
+    document.body.classList.toggle("mode-pan", MODE.pan);
+    if (MODE.pan) { setSelected(null); clearGhost(); }
     ELS(".modetab").forEach((b) => b.classList.toggle("active", b.dataset.mode === name));
-    toast(MODE.wire ? "🔌 Wire mode চালু — দুইটা পিনে ক্লিক করে তার লাগাও"
-          : MODE.drag ? "✋ Move mode — IC/component টেনে সরাও"
-          : "🖱 Select mode", "", 1700);
+    if (!setMode._first) { setMode._first = true; return; }
+    toast(MODE_MSG[name], "", 2200);
   }
 
+  /* pin that is being wired from (click-click) */
+  let nearEl = null;
+  function setNear(pin) {
+    if (nearEl && (!pin || nearEl !== pin.el)) { nearEl.classList.remove("near"); nearEl = null; }
+    if (pin && nearEl !== pin.el) { nearEl = pin.el; nearEl.classList.add("near"); }
+  }
   function setSelected(pinId) {
-    ELS(".pin.sel").forEach((el) => el.classList.remove("sel"));
+    ELS(".pin.sel,.hole.sel").forEach((el) => el.classList.remove("sel"));
     if (pinId) {
       const p = window.EBAUB.PIN.byId.get(pinId);
       if (p) p.el.classList.add("sel");
     }
     W.from = pinId;
+    if (!pinId) setNear(null);
+  }
+
+  function commitWire(a, b) {
+    const before = state.wires.length;
+    addWire(a, b, smartColor(nodeOf(a), nodeOf(b)), true);
+    if (state.wires.length > before) {
+      pushUndo({ type: "add", wire: JSON.parse(JSON.stringify(state.wires[state.wires.length - 1])) });
+      blip(880, 35, 0.03);
+    } else if (window.EBAUB.PIN.byId.get(a) && window.EBAUB.PIN.byId.get(b) && nodeOf(a) === nodeOf(b)) {
+      toast("এই দুই পিন আগে থেকেই জোড়া আছে", "warn", 1500);
+    }
   }
 
   function selectPin(pinId) {
-    if (!MODE.wire) {
-      // not in wire mode: hint once
-      if (!W._modeHinted) {
-        W._modeHinted = true;
-        toast("তার লাগাতে আগে উপরের 🔌 Wire টুল বেছে নাও", "", 2600);
-        setTimeout(() => { W._modeHinted = false; }, 4000);
-      }
-      return;
-    }
-    if (!state.power) { toast("আগে POWER switch চালু করো (বাঁয়ে উপরে)", "warn", 2400); }
-    if (!W.from) {
-      setSelected(pinId);
-      blip(700, 25, 0.02);
-      return;
-    }
+    if (!W.from) { setSelected(pinId); blip(700, 25, 0.02); return; }
     if (W.from === pinId) { setSelected(null); clearGhost(); return; }
     const a = W.from;
     setSelected(null);
     clearGhost();
-    const wire = { id: window.EBAUB.uid("w"), a, b: pinId, color: smartColor(nodeOf(a), nodeOf(pinId)) };
-    const before = state.wires.length;
-    addWire(a, pinId, wire.color, true);
-    if (state.wires.length > before) {
-      pushUndo({ type: "add", wire: JSON.parse(JSON.stringify(state.wires[state.wires.length - 1])) });
-      blip(880, 35, 0.03);
+    commitWire(a, pinId);
+  }
+
+  /* selection of a wire (click) — Delete removes it */
+  let selWire = null;
+  function selectWire(id) {
+    selWire = id;
+    ELS("#wireLayer g.wgroup").forEach((g) => g.classList.toggle("sel", g.dataset.wid === id));
+    if (id) window.EBAUB.selectPart && window.EBAUB.selectPart(null, true);
+  }
+  function deleteSelected() {
+    if (selWire) {
+      const w = state.wires.find((x) => x.id === selWire);
+      if (w) { pushUndo({ type: "remove", wire: JSON.parse(JSON.stringify(w)) }); removeWire(w.id, true); toast("তার সরানো হলো · Ctrl+Z ফেরাবে", "", 1500); }
+      selWire = null;
+      return true;
     }
+    return false;
   }
 
   function init() {
     W.wiresLayer = EL("#wireLayer");
-    // board click: pins are inside board; use delegated pointerdown+click
     const board = EL("#board");
+    const pinOf = (t) => (t && t.closest ? t.closest("[data-pin-id]") : null);
+
+    /* ---- drag from a pin → wire ---- */
     board.addEventListener("pointerdown", (e) => {
-      if (!MODE.wire) return;
-      const pin = e.target.closest(".pin");
-      if (pin && pin.dataset.pinId) {
-        W.dragging = { from: pin.dataset.pinId, moved: false, sx: e.clientX, sy: e.clientY };
-      }
-    });
-    board.addEventListener("pointermove", (e) => {
-      if (W.dragging) {
-        const dx = e.clientX - W.dragging.sx, dy = e.clientY - W.dragging.sy;
-        if (!W.dragging.moved && (dx * dx + dy * dy) > 100) W.dragging.moved = true;
+      if (MODE.pan || e.button !== 0) return;
+      const pin = pinOf(e.target);
+      if (!pin) return;
+      if (window.APP && window.APP.trayMode && window.APP.trayMode.placing) return;
+      W.dragging = { from: pin.dataset.pinId, moved: false, sx: e.clientX, sy: e.clientY, id: e.pointerId };
+      const move = (ev) => {
+        if (!W.dragging) return;
+        const dx = ev.clientX - W.dragging.sx, dy = ev.clientY - W.dragging.sy;
+        if (!W.dragging.moved && dx * dx + dy * dy > 36) W.dragging.moved = true;
         if (W.dragging.moved) {
-          const fp = pinPos(W.dragging.from);
-          const tp = toBoard(e.clientX, e.clientY);
-          ghost(fp, tp);
+          const fp = pinPos(W.dragging.from), tp = toBoard(ev.clientX, ev.clientY);
+          const near = window.EBAUB.nearestPin(tp.x, tp.y, 14);
+          setNear(near && near.id !== W.dragging.from ? near : null);
+          ghost(fp, near ? { x: near.x, y: near.y } : tp);
           if (!W.from) setSelected(W.dragging.from);
         }
-      }
-    });
-    board.addEventListener("pointerup", (e) => {
-      if (W.dragging && W.dragging.moved) {
-        // find snap target
-        const tp = toBoard(e.clientX, e.clientY);
-        const near = window.EBAUB.nearestPin(tp.x, tp.y, 20);
-        if (near && near.id !== W.dragging.from) {
-          const from = W.dragging.from;
-          setSelected(null);
-          clearGhost();
-          const before = state.wires.length;
-          addWire(from, near.id, smartColor(nodeOf(from), near.node), true);
-          if (state.wires.length > before) {
-            pushUndo({ type: "add", wire: JSON.parse(JSON.stringify(state.wires[state.wires.length - 1])) });
-            blip(880, 35, 0.03);
-          }
-        } else {
-          clearGhost();
-        }
-        W.dragging = null;
-        // avoid click handler firing
+      };
+      const up = (ev) => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", up);
+        const d = W.dragging; W.dragging = null;
+        if (!d || !d.moved) return;
+        const tp = toBoard(ev.clientX, ev.clientY);
+        const near = window.EBAUB.nearestPin(tp.x, tp.y, 16);
+        setSelected(null); clearGhost(); setNear(null);
+        if (near && near.id !== d.from) commitWire(d.from, near.id);
         board.dataset.skipClick = "1";
-        setTimeout(() => { delete board.dataset.skipClick; }, 40);
-      } else {
-        W.dragging = null;
-      }
+        setTimeout(() => { delete board.dataset.skipClick; }, 60);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", up);
     });
+    /* ---- click-click ---- */
     board.addEventListener("click", (e) => {
-      if (board.dataset.skipClick) return;
-      const pin = e.target.closest(".pin");
-      if (!pin || !pin.dataset.pinId) return;
+      if (board.dataset.skipClick || MODE.pan) return;
+      const pin = pinOf(e.target);
+      if (!pin) {
+        if (!e.target.closest("#wireLayer .wgroup")) { selectWire(null); if (W.from && !e.target.closest(".mod,.bbplate")) { setSelected(null); clearGhost(); } }
+        return;
+      }
       selectPin(pin.dataset.pinId);
     });
+    /* rubber-band while a first pin is chosen */
+    board.addEventListener("pointermove", (e) => {
+      if (!W.from || W.dragging) return;
+      const fp = pinPos(W.from), tp = toBoard(e.clientX, e.clientY);
+      const near = window.EBAUB.nearestPin(tp.x, tp.y, 14);
+      setNear(near && near.id !== W.from ? near : null);
+      ghost(fp, near ? { x: near.x, y: near.y } : tp);
+    });
+
     window.addEventListener("keydown", (e) => {
       if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
       if (e.key === "Escape") {
         if (W.from) { setSelected(null); clearGhost(); }
         else if (!EL("#modal").hidden) window.EBAUB.closeModal();
+        else selectWire(null);
       }
-      if ((e.ctrlKey || e.metaKey) && e.key === "z") { e.preventDefault(); undo(); }
-      if ((e.ctrlKey || e.metaKey) && (e.key === "y" || (e.shiftKey && e.key === "Z"))) { e.preventDefault(); redo(); }
-      if (e.key === "Delete" || e.key === "Backspace") { /* handled by dock */ }
-      // color cycle with number keys
-      if (/^[1-8]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) { e.preventDefault(); redo(); }
+      if (e.key === "Delete" || e.key === "Backspace") {
+        if (deleteSelected()) { e.preventDefault(); return; }
+        if (window.EBAUB.deleteSelectedPart && window.EBAUB.deleteSelectedPart()) e.preventDefault();
+      }
+      if (/^[1-8]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
         colorIdx = parseInt(e.key, 10) - 1;
         try { localStorage.setItem(COLOR_KEY, String(colorIdx)); } catch (err) { /* ignore */ }
+        ELS("#palette i").forEach((x, k) => x.classList.toggle("on", k === colorIdx));
         toast("তার রং: " + WIRE_COLORS[colorIdx].n, "", 1100);
       }
+      if (!e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (e.key === "w" || e.key === "W") setMode(MODE.wire ? "select" : "wire");
+        if (e.key === "v" || e.key === "V") setMode("select");
+        if (e.key === "h" || e.key === "H") setMode(MODE.pan ? "select" : "pan");
+      }
     });
-    // board changes that affect geometry or nets
     window.EBAUB.on("geom", () => drawWires());
     window.EBAUB.on("parts", () => drawWires());
-    window.EBAUB.on("boardReady", () => {
-      setTimeout(drawWires, 250);
-    });
-    // toolbar buttons
+    window.EBAUB.on("boardReady", () => setTimeout(drawWires, 100));
     const undoB = EL("#undoB"), redoB = EL("#redoB");
     if (undoB) undoB.addEventListener("click", undo);
     if (redoB) redoB.addEventListener("click", redo);
 
     window.EBAUB.WIRING = {
       drawWires, addWire, removeWire, clearWires, undo, redo, pushUndo,
-      pinPos, toBoard, paintPinLevels, selectPin, setSelected, setMode,
+      pinPos, toBoard, paintPinLevels, selectPin, setSelected, setMode, selectWire,
       get mode() { return MODE; },
       get color() { return WIRE_COLORS[colorIdx].v; },
       setColor(i) { colorIdx = i; },
       get colorIdx() { return colorIdx; }
     };
-    // mode buttons
     ELS(".modetab").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
     setMode("select");
-    setTimeout(drawWires, 400);
+    setTimeout(drawWires, 200);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

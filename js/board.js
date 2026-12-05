@@ -1,27 +1,27 @@
 /* ═══════════════════════════════════════════════════════════════
    EBAUB Virtual Lab — board.js
-   Builds the SB-700 panel: breadboard, DB25s, LEDs, switches,
-   flip-flops, knobs. Maintains the pin registry (screen → node map).
+   Builds the live parts of the SB-700 panel (breadboard, DB25
+   sockets, switches, knobs) and keeps the pin registry.
+
+   World coordinates = the reference photo (1522 × 1351 px).
+   Breadboard holes have a known geometry, so their positions are
+   computed (never measured) — wires and ICs can never drift.
    ═══════════════════════════════════════════════════════════════ */
 (function () {
   "use strict";
-  const { EL, ELS, clamp, state, WAVE_GLYPH, segSVG, on, emit, blip, audioOn, toast } = window.EBAUB;
+  const { EL, ELS, clamp, state, segSVG, on, emit, blip, audioOn, toast } = window.EBAUB;
 
   /* ───────────── pin registry ───────────── */
-  const PIN = {
-    byId: new Map(),      // pinId → {id, el, node, label, x, y}
-    byNode: new Map(),    // node → [pinId...]
-    ids: [],
-    layoutStamp: 0
-  };
+  const PIN = { byId: new Map(), byNode: new Map(), ids: [] };
   let pinSeq = 1;
 
-  function registerPin(el, node, label) {
+  function registerPin(el, node, label, fixedXY) {
     if (el.dataset.pinId) return el.dataset.pinId;
     const id = "p" + (pinSeq++).toString(36);
     el.dataset.pinId = id;
     el.setAttribute("data-node", node);
-    const rec = { id, el, node, label: label || "", x: 0, y: 0 };
+    const rec = { id, el, node, label: label || "", x: 0, y: 0, fixed: !!fixedXY };
+    if (fixedXY) { rec.x = fixedXY.x; rec.y = fixedXY.y; }
     PIN.byId.set(id, rec);
     if (!PIN.byNode.has(node)) PIN.byNode.set(node, []);
     PIN.byNode.get(node).push(id);
@@ -30,23 +30,26 @@
   }
 
   function boardBox() {
-    const b = EL("#board").getBoundingClientRect();
-    return { x: b.left, y: b.top, w: b.width, h: b.height, scale: b.width / 1400 || 1 };
+    const board = EL("#board");
+    const b = board.getBoundingClientRect();
+    const W = board.offsetWidth || 1522;
+    return { x: b.left, y: b.top, w: b.width, h: b.height, scale: (b.width / W) || 1 };
   }
 
+  /* measure only the pins that are not geometry-fixed (module sockets, IC legs) */
   function relayoutPins() {
     const bb = boardBox();
     for (const id of PIN.ids) {
       const r = PIN.byId.get(id);
+      if (r.fixed) continue;
       const rc = r.el.getBoundingClientRect();
       r.x = (rc.left + rc.width / 2 - bb.x) / bb.scale;
       r.y = (rc.top + rc.height / 2 - bb.y) / bb.scale;
     }
-    PIN.layoutStamp = performance.now();
     emit("geom");
   }
 
-  /* spatial hash for snap */
+  /* spatial hash for snapping a dragged wire to the nearest pin */
   const GRID = 40;
   let hash = new Map();
   function rebuildHash() {
@@ -73,193 +76,204 @@
     return best;
   }
 
-  /* ───────────── breadboard ───────────── */
-  const BB = { units: 3, cols: 63, rowsPerHalf: 5 };
+  /* ───────────── breadboard geometry ───────────── */
+  const BB = {
+    cols: 60, units: 3, rowsPerHalf: 5,
+    P: 10.5,                    // hole pitch (px)
+    X0: 40,                     // x of column 0 inside the breadboard svg
+    ORG: { x: 417, y: 378 },    // svg origin on the board
+    W: 698, H: 632,
+    STRIP_H: 34, GAP: 2, PAD: 6, MARGIN: 21
+  };
+  BB.BH = BB.MARGIN * 2 + 11 * BB.P;                 // block height
+  BB.stripY = []; BB.blockY = [];
+  (function layout() {
+    let y = BB.PAD;
+    for (let s = 0; s < 4; s++) {
+      BB.stripY[s] = y; y += BB.STRIP_H + BB.GAP;
+      if (s < 3) { BB.blockY[s] = y; y += BB.BH + BB.GAP; }
+    }
+  })();
+  const holeLocal = (u, c, half, row) => ({
+    x: BB.X0 + c * BB.P,
+    y: BB.blockY[u] + BB.MARGIN + ((half ? 7 : 0) + row) * BB.P
+  });
+  function holeXY(u, c, half, row) {
+    const l = holeLocal(u, c, half, row);
+    return { x: BB.ORG.x + l.x, y: BB.ORG.y + l.y };
+  }
+  /* world point → nearest (unit, column, half) or null */
+  function snap(wx, wy) {
+    const x = wx - BB.ORG.x, y = wy - BB.ORG.y;
+    for (let u = 0; u < BB.units; u++) {
+      const top = BB.blockY[u];
+      if (y < top - 8 || y > top + BB.BH + 8) continue;
+      const mid = top + BB.MARGIN + 5.5 * BB.P;
+      const c = clamp(Math.round((x - BB.X0) / BB.P), 0, BB.cols - 1);
+      if (x < BB.X0 - 14 || x > BB.X0 + (BB.cols - 1) * BB.P + 14) return null;
+      return { u, c, half: y < mid ? 0 : 1 };
+    }
+    return null;
+  }
+
   function buildBreadboard() {
     const host = EL("#bbHost");
-    const W = 656, U = BB.cols, R = BB.rowsPerHalf;
-    const marginX = 14, holeGap = 9.6, rowGap = 8.2;
-    const unitW = (U - 1) * holeGap;
-    const halfH = (R - 1) * rowGap;
-    const inner = halfH * 2 + 26;           // centre channel
-    const railsH = 30;                       // rails block per unit
-    const unitH = railsH * 2 + inner + 32;
-    const H = unitH * BB.units + 8;
-    let s = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-label="Breadboard">`;
-    s += `<defs>
-      <linearGradient id="bbbody" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#f7f4ec"/><stop offset="1" stop-color="#e6e1d4"/>
-      </linearGradient>
-      <radialGradient id="hole" cx=".38" cy=".34" r=".8">
-        <stop offset="0" stop-color="#2f3136"/><stop offset=".5" stop-color="#101114"/><stop offset="1" stop-color="#000"/>
-      </radialGradient>
-    </defs>`;
+    const P = BB.P, U = BB.cols;
+    let s = `<svg viewBox="0 0 ${BB.W} ${BB.H}" aria-label="Breadboard, 3 blocks × 60 columns">`;
+    s += `<defs><linearGradient id="bbbody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f6f5f0"/><stop offset="1" stop-color="#e4e2d9"/></linearGradient></defs>`;
+    s += `<rect x="0.5" y="0.5" width="${BB.W - 1}" height="${BB.H - 1}" rx="10" fill="url(#bbbody)" stroke="#aeaca0"/>`;
+    s += `<rect x="3" y="3" width="${BB.W - 6}" height="${BB.H - 6}" rx="8" fill="none" stroke="#ffffff" stroke-opacity=".75" stroke-width="1"/>`;
 
+    const letters = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
+    const holes = [];
+    const sq = [];                       // decorative square sockets (one path for all → cheap)
+    const addSq = (x, y) => sq.push([x, y]);
+    /* blocks */
     for (let u = 0; u < BB.units; u++) {
-      const oy = u * unitH + 4;
-      const bx = (W - unitW - marginX * 2) / 2 + marginX;
-      // body
-      s += `<rect x="3" y="${oy}" width="${W - 6}" height="${unitH - 8}" rx="9" fill="url(#bbbody)" stroke="#cdc6b4" stroke-width="1.2"/>`;
-      // faint separation shadow between units
-      if (u > 0) s += `<rect x="3" y="${oy - 4}" width="${W - 6}" height="4" fill="#000" opacity=".25"/>`;
-
-      const gridTop = oy + railsH + 8;
-      const gridBot = gridTop + inner + 10;
-      const chTop = gridTop + halfH + 9;
-
-      // rails
-      const railY1 = oy + railsH / 2 + 2, railY2 = oy + unitH - 8 - railsH / 2;
-      const drawRail = (y, sign, nodeA, nodeB) => {
-        const col = sign === "+" ? "#c0392b" : "#2471a3";
-        s += `<line x1="${bx}" y1="${y}" x2="${bx + unitW}" y2="${y}" stroke="${col}" stroke-width="2" opacity=".55"/>`;
-        for (let i = 0; i < U; i++) {
-          const x = bx + i * holeGap;
-          const n = i < U / 2 ? nodeA : nodeB;
-          s += `<circle class="hole bb-hole" cx="${x}" cy="${y}" r="2.6" fill="url(#hole)" data-node="${n}" data-pin="${sign}${i}"/>`;
-        }
-        s += `<text x="${bx - 8}" y="${y + 3}" font-size="9" font-weight="700" fill="${col}" opacity=".8">${sign}</text>`;
-      };
-      drawRail(railY1, "+", `bb${u}railT+`, "bb" + u + "railT+");
-      drawRail(railY1 + 11, "−", `bb${u}railT-`, `bb${u}railT-`);
-      drawRail(railY2 - 11, "+", `bb${u}railB+`, `bb${u}railB+`);
-      drawRail(railY2, "−", `bb${u}railB-`, `bb${u}railB-`);
-
-      // column numbers every 5
-      for (let c = 4; c < U; c += 5) {
-        const x = bx + c * holeGap;
-        s += `<text x="${x}" y="${chTop + 3}" text-anchor="middle" font-size="5.5" fill="#8d8776">${c + 1}</text>`;
-      }
-
-      // main grid
+      const by = BB.blockY[u];
+      // centre groove
+      const gTop = by + BB.MARGIN + 4 * P + P * 0.85;
+      s += `<rect x="20" y="${gTop}" width="${BB.W - 40}" height="${P * 1.3}" rx="2.5" fill="#d3d1c6" stroke="#bdbbaf" stroke-width=".7"/>`;
+      s += `<rect x="21" y="${gTop + 1}" width="${BB.W - 42}" height="2" rx="1" fill="#a9a79b" opacity=".55"/>`;
+      s += `<line x1="22" y1="${gTop + P * 0.65 + .6}" x2="${BB.W - 22}" y2="${gTop + P * 0.65 + .6}" stroke="#c4c2b6" stroke-width=".6" stroke-dasharray="1.2 3"/>`;
+      // column numbers
       for (let c = 0; c < U; c++) {
-        const x = bx + c * holeGap;
+        if (c !== 0 && (c + 1) % 5 !== 0) continue;
+        const x = BB.X0 + c * P;
+        s += `<text x="${x}" y="${by + 12}" text-anchor="middle" font-size="6.5" fill="#8d8a7e">${c + 1}</text>`;
+        s += `<text x="${x}" y="${by + BB.BH - 6}" text-anchor="middle" font-size="6.5" fill="#8d8a7e">${c + 1}</text>`;
+      }
+      // row letters
+      for (let r = 0; r < 10; r++) {
+        const half = r < 5 ? 0 : 1, row = r % 5;
+        const y = holeLocal(u, 0, half, row).y + 2.4;
+        s += `<text x="21" y="${y}" text-anchor="middle" font-size="7" fill="#8d8a7e">${letters[r]}</text>`;
+        s += `<text x="${BB.W - 21}" y="${y}" text-anchor="middle" font-size="7" fill="#8d8a7e">${letters[r]}</text>`;
+      }
+      // holes
+      for (let c = 0; c < U; c++) {
         for (let half = 0; half < 2; half++) {
-          for (let r = 0; r < R; r++) {
-            const y = half === 0 ? gridTop + r * rowGap : chTop + 12 + r * rowGap;
-            const node = `bb${u}c${c}${half}`;
-            s += `<circle class="hole bb-hole" cx="${x}" cy="${y}" r="2.5" fill="url(#hole)" data-node="${node}" data-pin="${u}.${c}.${half}.${r}"/>`;
+          for (let row = 0; row < 5; row++) {
+            const l = holeLocal(u, c, half, row);
+            addSq(l.x, l.y);
+            holes.push(`<circle class="hole bbh" cx="${l.x}" cy="${l.y}" r="2.7" data-node="bb${u}c${c}${half}" data-pin="${u}.${c}.${half}.${row}"/>`);
           }
         }
-        // tie-point group outline
-        s += `<rect x="${x - 3.4}" y="${gridTop - 3.6}" width="6.8" height="${halfH + 7.2}" rx="2" fill="none" stroke="#b9b2a0" stroke-width=".6" opacity=".5"/>`;
-        s += `<rect x="${x - 3.4}" y="${chTop + 8.4}" width="6.8" height="${halfH + 7.2}" rx="2" fill="none" stroke="#b9b2a0" stroke-width=".6" opacity=".5"/>`;
       }
-      // centre channel
-      s += `<rect x="${bx - 6}" y="${chTop - 1}" width="${unitW + 12}" height="14" rx="2" fill="#d9d3c3" stroke="#c4bda9"/>`;
     }
+    /* power rail strips (4): each has a + line and a − line */
+    for (let st = 0; st < 4; st++) {
+      const y0 = BB.stripY[st];
+      s += `<line x1="24" y1="${y0 + 4}" x2="${BB.W - 24}" y2="${y0 + 4}" stroke="#d96a6a" stroke-width="1.1" opacity=".7"/>`;
+      s += `<line x1="24" y1="${y0 + BB.STRIP_H - 4}" x2="${BB.W - 24}" y2="${y0 + BB.STRIP_H - 4}" stroke="#4f86c6" stroke-width="1.1" opacity=".75"/>`;
+      s += `<text x="13" y="${y0 + 15}" text-anchor="middle" font-size="11" font-weight="700" fill="#c0392b">+</text>`;
+      s += `<text x="13" y="${y0 + 27}" text-anchor="middle" font-size="11" font-weight="700" fill="#2471a3">−</text>`;
+      s += `<text x="${BB.W - 13}" y="${y0 + 15}" text-anchor="middle" font-size="11" font-weight="700" fill="#c0392b">+</text>`;
+      s += `<text x="${BB.W - 13}" y="${y0 + 27}" text-anchor="middle" font-size="11" font-weight="700" fill="#2471a3">−</text>`;
+      const rows = [["+", y0 + 12], ["−", y0 + 22.5]];
+      for (const [sign, y] of rows) {
+        const node = `bbR${st}${sign === "+" ? "p" : "m"}`;
+        let k = 0;
+        for (let g = 0; g < 10; g++) for (let i = 0; i < 5; i++, k++) {
+          const x = BB.X0 + (g * 6 + i + 0.5) * P;
+          addSq(x, y);
+          holes.push(`<circle class="hole bbh" cx="${x}" cy="${y}" r="2.7" data-node="${node}" data-pin="R${st}${sign}${k}"/>`);
+        }
+      }
+    }
+    // sockets: light bevel (bottom-right), dark square, tiny metal glint — three paths in total
+    const path = (dx, dy, w, h) => sq.map(([x, y]) => `M${(x - w / 2 + dx).toFixed(2)} ${(y - h / 2 + dy).toFixed(2)}h${w}v${h}h${-w}z`).join("");
+    s += `<path d="${path(0.55, 0.65, 4.2, 4.2)}" fill="#ffffff" opacity=".95"/>`;
+    s += `<path d="${path(-0.2, -0.25, 4.1, 4.1)}" fill="#b9b6aa" opacity=".75"/>`;
+    s += `<path d="${path(0, 0, 3.7, 3.7)}" fill="#1c1d21"/>`;
+    s += `<path d="${path(0, 0.9, 2.2, 1.1)}" fill="#8a8d95" opacity=".55"/>`;
+    s += holes.join("");
     s += `</svg>`;
     host.innerHTML = s;
-    ELS(".bb-hole", host).forEach((el) => registerPin(el, el.dataset.node, ""));
+
+    // register: positions are exact, so mark them fixed (no measuring)
+    ELS(".bbh", host).forEach((el) => {
+      const cx = +el.getAttribute("cx"), cy = +el.getAttribute("cy");
+      registerPin(el, el.dataset.node, "", { x: BB.ORG.x + cx, y: BB.ORG.y + cy });
+    });
+
+    /* TinkerCAD-style hover: light up everything that is connected to the hole */
+    let lit = [];
+    const clearLit = () => { lit.forEach((e) => e.classList.remove("hl")); lit = []; };
+    host.addEventListener("pointerover", (e) => {
+      const t = e.target;
+      if (!t.classList || !t.classList.contains("bbh")) return;
+      clearLit();
+      const ids = PIN.byNode.get(t.dataset.node) || [];
+      for (const id of ids) { const el = PIN.byId.get(id).el; if (el.classList.contains("bbh")) { el.classList.add("hl"); lit.push(el); } }
+    });
+    host.addEventListener("pointerleave", clearLit);
   }
 
-  /* ───────────── DB25 connectors ───────────── */
+  /* ───────────── DB25 sockets (A / B) ───────────── */
   function buildDB(svgEl, prefix, label) {
-    const W = 400, H = 96;
-    let s = "";
-    s += `<defs><linearGradient id="metal${prefix}" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#d7d9dd"/><stop offset=".45" stop-color="#9fa3ab"/><stop offset="1" stop-color="#5c6069"/>
-    </linearGradient></defs>`;
-    // shell
-    s += `<rect x="10" y="14" width="${W - 20}" height="58" rx="7" fill="url(#metal${prefix})" stroke="#43464d" stroke-width="1.4"/>`;
-    s += `<rect x="16" y="20" width="${W - 32}" height="46" rx="4" fill="#14161a" stroke="#2c2f35"/>`;
-    // screws
-    s += `<g><circle cx="17" cy="43" r="5" fill="#8b8f97" stroke="#3a3d43"/><path d="M14 43h6" stroke="#33363c" stroke-width="1.4"/></g>`;
-    s += `<g><circle cx="${W - 17}" cy="43" r="5" fill="#8b8f97" stroke="#3a3d43"/><path d="M${W - 20} 43h6" stroke="#33363c" stroke-width="1.4"/></g>`;
-    // sockets rows: top 13 (pins 1..13), bottom 12 (14..25)
-    const nTop = 13, nBot = 12, pad = 30, span = W - pad * 2;
+    let s = `<path d="M4 6 H192 L180 52 H16 Z" fill="#08080a" stroke="#d9c43c" stroke-width="1.6" stroke-linejoin="round"/>`;
+    const nTop = 13, nBot = 12, x0 = 20, span = 156, pitch = span / 12;
     let n = 1;
-    for (let i = 0; i < nTop; i++) {
-      const x = pad + (span / (nTop - 1)) * i, y = 33;
-      s += `<circle class="hole db-hole" cx="${x}" cy="${y}" r="4.4" fill="#0a0b0d" stroke="#3d4149" stroke-width="1" data-node="${prefix}${n}" data-pin="${n}"/>`;
-      s += `<text x="${x}" y="${y + 1.6}" text-anchor="middle" font-size="4.4" fill="#6f747d">${n}</text>`;
-      n++;
+    for (let i = 0; i < nTop; i++, n++) {
+      s += `<circle class="hole dbh" cx="${x0 + i * pitch}" cy="19" r="3.6" fill="#000" stroke="#8d8d93" stroke-width="1.4" data-node="${prefix}${n}" data-pin="${n}"/>`;
     }
-    for (let i = 0; i < nBot; i++) {
-      const x = pad + (span / (nBot - 1)) * (i + 0.5), y = 54;
-      s += `<circle class="hole db-hole" cx="${x}" cy="${y}" r="4.4" fill="#0a0b0d" stroke="#3d4149" stroke-width="1" data-node="${prefix}${n}" data-pin="${n}"/>`;
-      s += `<text x="${x}" y="${y + 1.6}" text-anchor="middle" font-size="4.4" fill="#6f747d">${n}</text>`;
-      n++;
+    for (let i = 0; i < nBot; i++, n++) {
+      s += `<circle class="hole dbh" cx="${x0 + (i + 0.5) * pitch}" cy="38" r="3.6" fill="#000" stroke="#8d8d93" stroke-width="1.4" data-node="${prefix}${n}" data-pin="${n}"/>`;
     }
-    // label A / B
-    s += `<text x="${W / 2}" y="88" text-anchor="middle" font-size="10" font-weight="700" letter-spacing="3" fill="#b7b1a1">${label}</text>`;
+    s += `<text x="4" y="30" font-size="8" font-weight="700" fill="#d9c43c" font-family="Arial">1</text>`;
+    s += `<text x="186" y="17" font-size="8" font-weight="700" fill="#d9c43c" font-family="Arial" text-anchor="end">13</text>`;
+    s += `<text x="26" y="49" font-size="8" font-weight="700" fill="#d9c43c" font-family="Arial">14</text>`;
+    s += `<text x="170" y="49" font-size="8" font-weight="700" fill="#d9c43c" font-family="Arial" text-anchor="end">25</text>`;
+    s += `<text x="98" y="63" font-size="10" font-weight="700" fill="#d9c43c" font-family="Arial" text-anchor="middle">${label}</text>`;
     svgEl.innerHTML = s;
-    ELS(".db-hole", svgEl).forEach((el) => registerPin(el, el.dataset.node, el.dataset.pin));
-  }
-
-  /* ───────────── 8-bit LED display ───────────── */
-  function buildLED8() {
-    const grid = EL("#led8grid");
-    let html = "";
-    for (let i = 0; i < 8; i++) {
-      html += `<div class="led8-cell" title="LED ${7 - i} — wire a signal here">
-        <div class="led red" id="led8_${7 - i}"></div>
-        <span class="num">${7 - i}</span>
-        <i class="pin" data-node="LED${7 - i}" data-pin="L${7 - i}"></i>
-      </div>`;
-    }
-    grid.innerHTML = html;
-    ELS(".pin", grid).forEach((el) => registerPin(el, el.dataset.node, el.dataset.pin));
+    ELS(".dbh", svgEl).forEach((el) => registerPin(el, el.dataset.node, el.dataset.pin));
   }
 
   /* ───────────── data switches ───────────── */
-  function buildDataSwitches() {
-    const grid = EL("#dataGrid");
-    let html = "";
+  function dataValue() { return state.data.reduce((v, b, i) => v | (b << i), 0); }
+  function paintDataBar() {
+    const v = dataValue();
+    const bin = EL("#dataBin"), dec = EL("#dataDec");
+    if (bin) bin.textContent = v.toString(2).padStart(8, "0").replace(/(\d{4})(\d{4})/, "$1 $2");
+    if (dec) dec.textContent = v;
     for (let i = 0; i < 8; i++) {
-      html += `<div class="dcell">
-        <div class="tgl" id="dsw${i}" role="switch" aria-checked="false" tabindex="0" data-i="${i}" aria-label="Data switch ${i}: চাপলে ০ ও ১ বদলাবে" title="সুইচ ${i}: চাপলে ০ ও ১ বদলাবে"><i></i></div>
-        <span class="bit">${i}</span>
-        <i class="pin" data-node="SW${i}" data-pin="SW${i}"></i>
-      </div>`;
+      const el = EL("#dsw" + i);
+      if (!el) continue;
+      el.setAttribute("aria-checked", state.data[i] ? "true" : "false");
+      el.title = `Data switch ${i} = ${state.data[i]} (Shift+${i})`;
     }
-    grid.innerHTML = html;
-    ELS(".pin", grid).forEach((el) => registerPin(el, el.dataset.node, el.dataset.pin));
-    ELS(".tgl", grid).forEach((el) => {
+    [0, 1].forEach((i) => {
+      const el = EL("#lvl" + i);
+      if (el) { el.setAttribute("aria-checked", state.level[i] ? "true" : "false"); el.title = `Level switch ${i} = ${state.level[i] ? "−5V" : "+5V"}`; }
+    });
+  }
+  function setData(i, v, quiet) {
+    state.data[i] = v ? 1 : 0;
+    const el = EL("#dsw" + i);
+    if (el) { el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); }
+    if (!quiet) blip(state.data[i] ? 760 : 420, 40, 0.03);
+    paintDataBar();
+    emit("change");
+  }
+  function setDataValue(val) {
+    for (let i = 0; i < 8; i++) state.data[i] = (val >> i) & 1;
+    paintDataBar(); blip(600, 40, 0.03); emit("change");
+  }
+  function initDataSwitches() {
+    ELS(".bat[data-i]").forEach((el) => {
       const i = +el.dataset.i;
-      const flip = () => {
-        state.data[i] = state.data[i] ? 0 : 1;
-        el.setAttribute("aria-checked", state.data[i] ? "true" : "false");
-        blip(state.data[i] ? 760 : 420, 40, 0.03);
-        emit("change");
-      };
+      const flip = () => setData(i, !state.data[i]);
       el.addEventListener("click", flip);
       el.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); flip(); } });
     });
-  }
-
-  /* ───────────── flip flops ───────────── */
-  const FF_SPEC = [
-    { key: "f0", label: "FF1" },
-    { key: "f1", label: "FF2" }
-  ];
-  function buildFF() {
-    const grid = EL("#ffGrid");
-    let html = "";
-    FF_SPEC.forEach((f) => {
-      html += `<div class="ff-ic">
-        <div class="ff-pins top">
-          <i class="pin" data-node="${f.key}_CLR" data-pin="CLR"></i>
-          <i class="pin" data-node="${f.key}_D" data-pin="D"></i>
-          <i class="pin" data-node="${f.key}_CLK" data-pin="CLK"></i>
-          <i class="pin" data-node="${f.key}_PRE" data-pin="PRE"></i>
-        </div>
-        <div class="ff-body"><span class="fflbl">${f.label}</span><div class="led green" id="${f.key}_led"></div></div>
-        <div class="ff-pins bot">
-          <i class="pin" data-node="${f.key}_Q" data-pin="Q"></i>
-          <i class="pin" data-node="${f.key}_QN" data-pin="Q̄"></i>
-          <i class="pin" data-node="${f.key}_GND" data-pin="GND"></i>
-          <i class="pin" data-node="${f.key}_VCC" data-pin="VCC"></i>
-        </div>
-      </div>`;
-    });
-    grid.innerHTML = html;
-    ELS(".pin", grid).forEach((el) => {
-      const node = el.dataset.node;
-      const spec = (node.startsWith("f0") ? FF_SPEC[0] : FF_SPEC[1]);
-      if (node.endsWith("_VCC")) return registerPin(el, "FF_VCC", spec.label + " VCC");
-      if (node.endsWith("_GND")) return registerPin(el, "FF_GND", spec.label + " GND");
-      registerPin(el, node, spec.label + " " + el.dataset.pin);
-    });
+    const inc = EL("#dataInc"), clr = EL("#dataClr"), all = EL("#dataAll");
+    if (inc) inc.addEventListener("click", () => setDataValue((dataValue() + 1) & 255));
+    if (clr) clr.addEventListener("click", () => setDataValue(0));
+    if (all) all.addEventListener("click", () => setDataValue(255));
+    on("change", paintDataBar);
+    paintDataBar();
   }
 
   /* ───────────── knobs ───────────── */
@@ -269,29 +283,24 @@
       const min = isSteps ? 0 : parseFloat(k.dataset.min);
       const max = isSteps ? +k.dataset.steps - 1 : parseFloat(k.dataset.max);
       let val = parseFloat(k.dataset.val);
-      const wrap = k.closest(".knobwrap");
-      if (!wrap.hasAttribute("data-noselect")) wrap.style.userSelect = "none";
-
       const paint = () => {
         const t = (val - min) / (max - min || 1);
         k.style.setProperty("--ang", (-135 + t * 270) + "deg");
         k.dataset.val = val;
+        k.setAttribute("aria-valuenow", val);
         emit("knob:" + k.id, val);
       };
-
       const setVal = (v, silent) => {
         v = clamp(v, min, max);
         if (!isSteps) v = Math.round(v * 10) / 10;
         if (v === val) { paint(); return; }
-        val = v;
-        paint();
+        val = v; paint();
         if (!silent) blip(520 + val * 20, 25, 0.02);
       };
-
-      // pointer drag
+      k._setVal = setVal;
       let drag = null;
       k.addEventListener("pointerdown", (e) => {
-        e.preventDefault();
+        e.preventDefault(); e.stopPropagation();
         k.setPointerCapture(e.pointerId);
         k.classList.add("dragging");
         drag = { y: e.clientY, v: val };
@@ -299,8 +308,8 @@
       k.addEventListener("pointermove", (e) => {
         if (!drag) return;
         const dy = drag.y - e.clientY;
-        const span = max - min;
-        let nv = drag.v + (dy / 140) * span;
+        const sc = window.EBAUB.boardBox().scale || 1;
+        let nv = drag.v + (dy / (140 * sc)) * (max - min);
         if (isSteps) nv = Math.round(nv);
         setVal(nv);
       });
@@ -308,12 +317,12 @@
       k.addEventListener("pointerup", end);
       k.addEventListener("pointercancel", end);
       k.addEventListener("wheel", (e) => {
-        e.preventDefault();
+        e.preventDefault(); e.stopPropagation();
         const step = isSteps ? 1 : (max - min) / 20;
         setVal(val + (e.deltaY < 0 ? step : -step));
       }, { passive: false });
       k.addEventListener("keydown", (e) => {
-        const step = isSteps ? 1 : 0.2;
+        const step = isSteps ? 1 : (max - min) / 25;
         if (e.key === "ArrowUp" || e.key === "ArrowRight") { e.preventDefault(); setVal(val + step); }
         if (e.key === "ArrowDown" || e.key === "ArrowLeft") { e.preventDefault(); setVal(val - step); }
         if (e.key === "Home") { e.preventDefault(); setVal(min); }
@@ -321,73 +330,85 @@
         if (isSteps && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setVal(val >= max ? min : val + 1); }
       });
       if (isSteps) k.addEventListener("dblclick", () => setVal(val >= max ? min : val + 1));
-      k.setAttribute("aria-valuenow", val);
       paint();
     });
 
-    /* individual knob handlers */
+    const fmtF = (f) => f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2) + " kHz" : f.toFixed(f >= 100 ? 0 : 1) + " Hz";
+    const fgText = () => {
+      state.fine = 1 + 9 * (state.fineKnob || 0) / 100;
+      const f = window.EBAUB.RANGES[state.range] * state.fine;
+      const el = EL("#fgFreq"); if (el) el.textContent = fmtF(f);
+    };
     on("knob:knobVA", (v) => { state.vAdj = v; EL("#valVA").textContent = "+" + v.toFixed(1) + "V"; emit("change"); });
     on("knob:knobVN", (v) => { state.vNeg = v; EL("#valVN").textContent = (v < 0 ? "−" : "+") + Math.abs(v).toFixed(1) + "V"; emit("change"); });
-    on("knob:knobWave", (v) => {
-      state.wave = Math.round(v);
-      ELS(".wf-legend span").forEach((s, i) => s.classList.toggle("on", i === state.wave));
-      EL("#fgWave").textContent = window.EBAUB.WAVES[state.wave];
-      emit("change");
-    });
-    on("knob:knobRange", (v) => {
-      state.range = Math.round(v);
-      const f = window.EBAUB.RANGES[state.range];
-      EL("#fgFreq").textContent = f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 0 : 1) + " kHz" : f + " Hz";
-      emit("change");
-    });
+    on("knob:knobWave", (v) => { state.fineKnob = v; fgText(); emit("change"); });
+    on("knob:knobRange", (v) => { state.range = Math.round(v); fgText(); emit("change"); });
     on("knob:knobAmp", (v) => { state.amp = v; emit("change"); });
     on("knob:knobDvm", (v) => {
       state.dvmRange = Math.round(v);
-      ELS(".dvm-modes span").forEach((s, i) => s.classList.toggle("on", i === state.dvmRange));
+      ELS(".dvm-mode").forEach((s, i) => s.classList.toggle("on", i === state.dvmRange));
       emit("change");
     });
   }
 
-  /* ───────────── master power / toggles / pulses ───────────── */
+  /* ───────────── power / level / pulse ───────────── */
   function initSwitches() {
     const rocker = EL("#pwrSwitch");
-    const setPower = (on) => {
-      state.power = on;
-      rocker.setAttribute("aria-checked", on ? "true" : "false");
-      document.body.classList.toggle("powered", on);
-      EL("#chipPower").classList.toggle("on", on);
-      EL("#ledPwr").classList.toggle("on", on);
-      ["#indV1", "#indV2", "#indV3", "#indV4"].forEach((s) => EL(s).classList.toggle("on", on));
-      if (on) audioOn();
-      emit("power", on);
+    const setPower = (on_) => {
+      state.power = on_;
+      rocker.setAttribute("aria-checked", on_ ? "true" : "false");
+      document.body.classList.toggle("powered", on_);
+      EL("#chipPower").classList.toggle("on", on_);
+      EL("#ledPwr").classList.toggle("on", on_);
+      ["#indV1", "#indV2", "#indV3", "#indV4"].forEach((q) => EL(q).classList.toggle("on", on_));
+      if (on_ && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) audioOn();
+      emit("power", on_);
       emit("change");
     };
+    window.EBAUB.setPower = setPower;
     rocker.addEventListener("click", () => { setPower(!state.power); blip(state.power ? 900 : 300, 70, 0.05); });
     rocker.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); setPower(!state.power); } });
-    // data-node (level toggles)
+
     ELS("#lvl0,#lvl1").forEach((el, i) => {
-      const flip = () => {
-        state.level[i] = state.level[i] ? 0 : 1;
-        el.setAttribute("aria-checked", state.level[i] ? "true" : "false");
-        blip(state.level[i] ? 660 : 430, 45, 0.03);
-        emit("change");
-      };
+      const flip = () => { state.level[i] = state.level[i] ? 0 : 1; paintDataBar(); blip(state.level[i] ? 660 : 430, 45, 0.03); emit("change"); };
       el.addEventListener("click", flip);
       el.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); flip(); } });
     });
-    // pulse switches
+
+    const pulse = (i, down) => {
+      const el = EL("#pulse" + i);
+      if (down && state.pulse[i]) return;
+      if (!down && !state.pulse[i]) return;
+      state.pulse[i] = down ? 1 : 0;
+      el.classList.toggle("down", !!down);
+      if (down) { blip(900, 30, 0.03); emit("pulse", i); }
+      emit("change");
+    };
+    window.EBAUB.pulse = pulse;
     ELS("#pulse0,#pulse1").forEach((el, i) => {
-      const down = (e) => { e.preventDefault(); state.pulse[i] = 1; el.classList.add("down"); emit("pulse", i); emit("change"); };
-      const up = () => { state.pulse[i] = 0; el.classList.remove("down"); emit("change"); };
-      el.addEventListener("pointerdown", down);
-      el.addEventListener("pointerup", up);
-      el.addEventListener("pointerleave", up);
-      el.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") down(e); });
-      el.addEventListener("keyup", up);
+      el.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); el.setPointerCapture(e.pointerId); pulse(i, true); });
+      el.addEventListener("pointerup", () => pulse(i, false));
+      el.addEventListener("pointercancel", () => pulse(i, false));
+      el.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); pulse(i, true); } });
+      el.addEventListener("keyup", () => pulse(i, false));
     });
+
+    /* keyboard shortcuts: P power · Shift+0…7 data · Shift+8/9 level · Z/X pulse */
+    const typing = () => /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
     window.addEventListener("keydown", (e) => {
-      if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
-      if (e.key === "p" || e.key === "P") { setPower(!state.power); }
+      if (typing() || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.shiftKey && /^Digit[0-7]$/.test(e.code)) { e.preventDefault(); setData(+e.code.slice(5), !state.data[+e.code.slice(5)]); return; }
+      if (e.shiftKey && (e.code === "Digit8" || e.code === "Digit9")) {
+        const i = e.code === "Digit8" ? 0 : 1; state.level[i] = state.level[i] ? 0 : 1; paintDataBar(); emit("change"); return;
+      }
+      if (e.shiftKey) return;
+      if (e.key === "p" || e.key === "P") setPower(!state.power);
+      if ((e.key === "z" || e.key === "Z") && !e.repeat) pulse(0, true);
+      if ((e.key === "x" || e.key === "X") && !e.repeat) pulse(1, true);
+    });
+    window.addEventListener("keyup", (e) => {
+      if (e.key === "z" || e.key === "Z") pulse(0, false);
+      if (e.key === "x" || e.key === "X") pulse(1, false);
     });
   }
 
@@ -396,30 +417,30 @@
     buildBreadboard();
     buildDB(EL("#dbA"), "DBA", "A");
     buildDB(EL("#dbB"), "DBB", "B");
-    buildLED8();
-    buildDataSwitches();
-    buildFF();
-    // static pins from markup
-    ELS(".pin[data-node]").forEach((el) => registerPin(el, el.dataset.node, el.dataset.pin || ""));
+    ELS("#board .pin[data-node]").forEach((el) => registerPin(el, el.dataset.node, el.dataset.pin || ""));
+    EL("#dvmGhost").innerHTML = segSVG("8888", { h: 58, on: "rgba(141,255,176,.075)", off: "rgba(141,255,176,.045)", glow: false });
     initKnobs();
     initSwitches();
-    // probe digit boot face
-    EL("#probeDigit").innerHTML = segSVG("8", { h: 30, on: "#ff8f6a", off: "rgba(255,143,106,.06)" });
-
-    let rt = 0;
-    const doLayout = () => {
-      clearTimeout(rt);
-      rt = setTimeout(() => { relayoutPins(); rebuildHash(); }, 60);
-    };
-    window.addEventListener("resize", doLayout);
-    setTimeout(() => { relayoutPins(); rebuildHash(); }, 120);
-    emit("boardReady");
+    initDataSwitches();
+    EL("#probeDigit").innerHTML = segSVG("8", { h: 54, on: "#ff8f6a", off: "rgba(255,143,106,.06)" });
 
     window.EBAUB.PIN = PIN;
+    window.EBAUB.BB = BB;
+    window.EBAUB.holeXY = holeXY;
+    window.EBAUB.snapBB = snap;
     window.EBAUB.relayoutPins = relayoutPins;
     window.EBAUB.nearestPin = nearestPin;
     window.EBAUB.boardBox = boardBox;
     window.EBAUB.rebuildHash = rebuildHash;
+    window.EBAUB.setData = setData;
+    window.EBAUB.paintDataBar = paintDataBar;
+    window.EBAUB.registerPin = registerPin;
+
+    const doLayout = () => { relayoutPins(); rebuildHash(); };
+    window.addEventListener("resize", () => setTimeout(doLayout, 80));
+    doLayout();
+    setTimeout(doLayout, 150);
+    emit("boardReady");
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

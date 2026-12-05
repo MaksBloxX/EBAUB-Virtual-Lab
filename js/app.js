@@ -18,67 +18,7 @@
     rafId = requestAnimationFrame(loop);
   }
 
-  /* ═════════ fit-to-screen ═════════ */
-  function applyScale(sc) {
-    const outer = EL("#boardOuter"), sizer = EL("#boardSizer");
-    sc = clamp(sc, 0.2, 1.6);
-    outer.style.transformOrigin = "top left";
-    outer.style.transform = `scale(${sc})`;
-    outer.style.marginBottom = "0";
-    sizer.style.width = `${outer.offsetWidth * sc}px`;
-    sizer.style.height = `${outer.offsetHeight * sc}px`;
-    window._boardScale = sc;
-    setTimeout(() => { window.EBAUB.relayoutPins && window.EBAUB.relayoutPins(); window.EBAUB.rebuildHash && window.EBAUB.rebuildHash(); }, 60);
-  }
-  function setZoom(z, x, y) {
-    const scroller = EL("#boardScroll"), outer = EL("#boardOuter");
-    const rect = outer.getBoundingClientRect(), old = window._boardScale || 1;
-    const px = x == null ? scroller.getBoundingClientRect().left + scroller.clientWidth / 2 : x;
-    const py = y == null ? Math.max(0, Math.min(innerHeight / 2, rect.top + rect.height / 2)) : y;
-    const bx = (px - rect.left) / old, by = (py - rect.top) / old;
-    const next = clamp((window._boardScaleBase || old) * z, 0.2, 1.6);
-    window._zoom = next / (window._boardScaleBase || old);
-    applyScale(next);
-    const after = outer.getBoundingClientRect();
-    scroller.scrollLeft += after.left + bx * next - px;
-    window.scrollBy(0, after.top + by * next - py);
-  }
-  let lastFitMode = "auto";
-  function fitBoard(mode) {
-    if (mode) { lastFitMode = mode; if (mode === "full") window._zoom = 1; }
-    const stage = EL("#stage");
-    const dockEl = EL("#dock");
-    // measure the dock for real — the --dockH custom property can be a CSS min()/calc()
-    // expression (learn-mode), which parseFloat cannot read.
-    const dockH = dockEl.classList.contains("folded") ? 46 : Math.round(dockEl.getBoundingClientRect().height || 318);
-    const availW = stage.clientWidth - 56;
-    // real ceiling for the board area = viewport − (topbar + mission strip + dock)
-    const topH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--topH")) || 64;
-    const missionEl = EL("#missionBar");
-    const missionH = missionEl && missionEl.offsetParent ? missionEl.getBoundingClientRect().height + 10 : 0;
-    const availH = window.innerHeight - dockH - topH - missionH - 30;
-    let s;
-    const smallScreen = window.innerWidth < 760;
-    if (smallScreen) {
-      s = Math.max(0.28, Math.min(0.62, (availW / 1428) * 1.04));
-    } else if (lastFitMode === "full") s = Math.min(1, availW / 1428, availH / 1228);
-    else {
-      // keep the board readable on short laptop screens: never shrink below 0.42
-      // (the stage scrolls vertically when the board is taller than the free area)
-      s = Math.min(1, availW / 1428, Math.max(0.42, (availH / 1228) * 0.98));
-    }
-    window._boardScaleBase = s;
-    applyScale(s * (window._zoom || 1));
-    if (smallScreen) {
-      const sc = EL("#boardScroll");
-      if (sc.scrollLeft > (sc.scrollWidth - sc.clientWidth) / 2 + 10) { /* keep user pan */ }
-      if (!window._boardPanned) sc.scrollLeft = 0;
-    }
-  }
-  let fitRaf = 0;
-  function fitSoon() { cancelAnimationFrame(fitRaf); fitRaf = requestAnimationFrame(() => fitBoard()); }
-
-  /* ═════════ parts tray ═════════ */
+  /* ═════════ parts panel + placement (drag & drop, with snap preview) ═════════ */
   const CATALOG = [
     { cat: "Logic Gates", items: [
       ["7400", "NAND ×4", "Quad 2-input NAND"],
@@ -114,102 +54,192 @@
   ];
 
   let trayMode = { placing: null };
+  const defOf = (type) => window.SIM.IC_DEFS[type] || window.SIM.PART_DEFS[type];
 
-  function openTray(anchor) {
-    const pop = EL("#trayPop");
-    if (!pop.hidden) { pop.hidden = true; return; }
-    let html = `<h4>Parts — বোর্ডে বসাও</h4><input class="tray-search" id="traySearch" placeholder="খোঁজো… (7400, MUX, LED)">
-      <div class="tray-list" id="trayList">`;
+  function buildTray() {
+    const list = EL("#trayList");
+    let html = "";
     for (const g of CATALOG) {
-      html += `<div class="tray-cat" data-cat>${g.cat}</div>`;
+      html += `<div class="tray-cat">${g.cat}</div>`;
       for (const [type, title, desc] of g.items) {
-        const d = window.SIM.IC_DEFS[type] || window.SIM.PART_DEFS[type];
+        const d = defOf(type);
         if (!d) continue;
-        html += `<button class="part" data-type="${type}" data-search="${(title + ' ' + desc + ' ' + type).toLowerCase()}">
-          <span class="ico ${window.SIM.PART_DEFS[type] ? 'discico' : ''}">${window.SIM.PART_DEFS[type] ? (type === 'seg7' ? '8.' : title.slice(0,3)) : type.replace('T','')}</span>
-          <span><b>${title}</b><small>${desc} · ${d.pins} pin</small></span>
-        </button>`;
+        const disc = !!window.SIM.PART_DEFS[type];
+        html += `<button class="part" type="button" data-type="${type}" data-search="${(title + " " + desc + " " + type).toLowerCase()}">
+          <span class="ico ${disc ? "discico" : ""}">${disc ? (type === "seg7" ? "8." : title.slice(0, 3)) : type.replace("T", "")}</span>
+          <span><b>${title}</b><small>${desc}${d.pins ? " · " + d.pins + " pin" : ""}</small></span>${disc ? "" : `<span class="pinfo" data-info="${type}" title="Pinout">i</span>`}</button>`;
       }
     }
-    html += `</div><div class="note">যেকোনো আইটেমে ক্লিক → তারপর breadboard-এ ক্লিক করো। IC টেনে সরানো যায়, ডাবল-ক্লিকে মুছে যায়।</div>`;
-    pop.innerHTML = html;
-    const r = anchor.getBoundingClientRect();
-    pop.style.top = (r.bottom + 8) + "px";
-    pop.style.right = (window.innerWidth - r.right) + "px";
-    pop.style.left = "auto";
-    pop.hidden = false;
+    list.innerHTML = html;
 
     const search = EL("#traySearch");
-    if (search) {
-      search.focus();
-      search.addEventListener("input", () => {
-        const q = search.value.toLowerCase();
-        ELS(".part", pop).forEach((b) => {
-          const ok = !q || (b.dataset.search || "").includes(q);
-          b.style.display = ok ? "" : "none";
-        });
-        ELS(".tray-cat", pop).forEach((cat) => {
-          let any = false, n = cat.nextElementSibling;
-          while (n && !n.classList.contains("tray-cat")) {
-            if (n.classList?.contains("part") && n.style.display !== "none") { any = true; break; }
-            n = n.nextElementSibling;
-          }
-          cat.style.display = any ? "" : "none";
-        });
+    search.addEventListener("input", () => {
+      const q = search.value.toLowerCase().trim();
+      ELS(".part", list).forEach((b) => { b.style.display = !q || b.dataset.search.includes(q) ? "" : "none"; });
+      ELS(".tray-cat", list).forEach((cat) => {
+        let any = false, n = cat.nextElementSibling;
+        while (n && !n.classList.contains("tray-cat")) { if (n.style.display !== "none") { any = true; break; } n = n.nextElementSibling; }
+        cat.style.display = any ? "" : "none";
       });
-    }
-    ELS(".part", pop).forEach((b) => b.addEventListener("click", () => {
-      pop.hidden = true;
-      startPlacement(b.dataset.type);
+    });
+
+    /* press → click-to-place, or drag-and-drop onto the breadboard */
+    ELS(".part", list).forEach((b) => b.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      if (e.target.closest(".pinfo")) { window.EBAUB.showPinout(e.target.closest(".pinfo").dataset.info); return; }
+      const type = b.dataset.type, sx = e.clientX, sy = e.clientY;
+      let dragging = false, chip = null;
+      const move = (ev) => {
+        if (!dragging && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+        if (!dragging) {
+          dragging = true;
+          startPlacement(type, true);
+          chip = document.createElement("div");
+          chip.className = "dragghost";
+          chip.textContent = (defOf(type).name || type);
+          document.body.appendChild(chip);
+        }
+        chip.style.left = ev.clientX + "px"; chip.style.top = ev.clientY + "px";
+        previewAt(ev.clientX, ev.clientY);
+      };
+      const up = (ev) => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", up);
+        if (chip) chip.remove();
+        if (dragging) {
+          const over = document.elementFromPoint(ev.clientX, ev.clientY);
+          if (over && over.closest("#partsPanel")) { cancelPlacement(); return; }
+          if (!placeAt(ev.clientX, ev.clientY)) cancelPlacement();
+        } else {
+          startPlacement(type);
+        }
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", up);
     }));
+    ELS("#ppClose").forEach ? 0 : 0;
+    EL("#ppClose").addEventListener("click", () => openTray(false));
   }
 
-  function startPlacement(type) {
+  function openTray(show) {
+    const panel = EL("#partsPanel");
+    const want = show === undefined ? panel.hidden : show;
+    panel.hidden = !want;
+    EL("#trayB").classList.toggle("on", want);
+    if (want) { setTimeout(() => EL("#traySearch").focus({ preventScroll: true }), 30); }
+    else cancelPlacement();
+  }
+
+  function startPlacement(type, fromDrag) {
     trayMode.placing = type;
     document.body.classList.add("placing");
-    const d = window.SIM.IC_DEFS[type] || window.SIM.PART_DEFS[type];
-    toast((d.name || type) + " — breadboard-এ ক্লিক করে বসাও · Esc = বাতিল", "", 2600);
+    ELS(".part").forEach((p) => p.classList.toggle("on", p.dataset.type === type));
+    if (!fromDrag) toast((defOf(type).name || type) + " — breadboard-এ ক্লিক করে বসাও (Esc = বাতিল)", "", 2400);
   }
   function cancelPlacement() {
     trayMode.placing = null;
     document.body.classList.remove("placing");
+    ELS(".part.on").forEach((p) => p.classList.remove("on"));
+    removeGhost();
+  }
+  function removeGhost() { const g = EL("#ghostPart"); if (g) g.remove(); }
+
+  /* where would this part land if dropped at (clientX, clientY)? */
+  function plan(type, clientX, clientY) {
+    const w = window.EBAUB.WIRING.toBoard(clientX, clientY);
+    const sn = window.EBAUB.snapBB(w.x, w.y);
+    if (!sn) return null;
+    const BB = window.EBAUB.BB;
+    const disc = !!window.SIM.PART_DEFS[type];
+    const d = defOf(type);
+    const cols = disc ? (d.cols || d.pins) : d.pins / 2;
+    const c = clamp(sn.c - Math.floor(cols / 2), 0, BB.cols - cols);
+    const free = window.SIM.isFree(sn.u, c, 4, cols);
+    return { u: sn.u, c, cols, disc, free };
+  }
+  function previewAt(clientX, clientY) {
+    const type = trayMode.placing;
+    if (!type) return;
+    const p = plan(type, clientX, clientY);
+    let g = EL("#ghostPart");
+    if (!p) { if (g) g.style.display = "none"; return; }
+    if (!g) {
+      g = document.createElement("div");
+      g.id = "ghostPart"; g.className = "ghostpart";
+      EL("#board").appendChild(g);
+    }
+    const BB = window.EBAUB.BB, P = BB.P;
+    const a = window.EBAUB.holeXY(p.u, p.c, 0, 4);
+    const b = window.EBAUB.holeXY(p.u, p.c + p.cols - 1, 1, 0);
+    const top = p.disc ? a.y - 34 : a.y - 5;
+    const bottom = p.disc ? a.y + 6 : b.y + 5;
+    g.style.display = "flex";
+    g.style.left = (a.x - P * 0.6) + "px";
+    g.style.top = top + "px";
+    g.style.width = ((p.cols - 1) * P + P * 1.2) + "px";
+    g.style.height = (bottom - top) + "px";
+    g.classList.toggle("bad", !p.free);
+    g.textContent = p.free ? (defOf(type).name || type) : "✕";
+  }
+  function placeAt(clientX, clientY) {
+    const type = trayMode.placing;
+    if (!type) return false;
+    const p = plan(type, clientX, clientY);
+    if (!p) { toast("Breadboard-এর ওপর ছাড়ো", "warn", 1500); return false; }
+    if (!p.free) { toast("ওখানে আগে থেকেই কিছু আছে", "warn", 1500); return false; }
+    const ok = window.SIM.placePart(type, p.u, p.c, 4);
+    if (ok) {
+      cancelPlacement();
+      if (p.disc) { /* discrete parts stay selected for quick follow-up */ }
+      window.EBAUB.rebuildHash();
+    }
+    return ok;
   }
 
   function initPlacement() {
-    const host = EL("#bbHost");
-    host.addEventListener("click", (e) => {
+    const vp = EL("#viewport");
+    vp.addEventListener("pointermove", (e) => { if (trayMode.placing) previewAt(e.clientX, e.clientY); });
+    vp.addEventListener("click", (e) => {
       if (!trayMode.placing) return;
-      const tb = window.EBAUB.WIRING.toBoard(e.clientX, e.clientY);
-      let best = null, bd = 1e9;
-      for (const id of window.EBAUB.PIN.ids) {
-        const p = window.EBAUB.PIN.byId.get(id);
-        if (!p || p.partId || !p.node.startsWith("bb")) continue;
-        const m = /^bb(\d)c(\d+)([01])$/.exec(p.node);
-        if (!m) continue;
-        const d = (p.x - tb.x) ** 2 + (p.y - tb.y) ** 2;
-        if (d < bd) { bd = d; best = { u: +m[1], c: +m[2], half: +m[3] }; }
+      if (e.target.closest("#partsPanel,.vp-tools,.vp-zoom,.vp-status")) return;
+      e.stopPropagation(); e.preventDefault();
+      placeAt(e.clientX, e.clientY);
+    }, true);
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") cancelPlacement();
+      if ((e.key === "i" || e.key === "I") && !e.ctrlKey && !e.metaKey && !e.shiftKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) {
+        const p = selPart && state.parts.find((x) => x.id === selPart);
+        if (p && window.SIM.IC_DEFS[p.type]) window.EBAUB.showPinout(p.type);
       }
-      if (!best || bd > 900) { toast("breadboard-এর ভেতরে ক্লিক করো", "warn", 1800); return; }
-      const type = trayMode.placing;
-      const isDisc = !!window.SIM.PART_DEFS[type];
-      let ok;
-      if (isDisc) {
-        ok = window.SIM.placePart(type, best.u, Math.max(0, best.c - 1), 4);
-      } else {
-        const def = window.SIM.IC_DEFS[type];
-        const half = def.pins / 2;
-        const startC = clamp(best.c - Math.floor(half / 2), 0, 63 - half);
-        ok = window.SIM.placePart(type, best.u, startC, best.half === 0 ? 4 : 0);
-      }
-      if (ok) { cancelPlacement(); fitSoon(); }
     });
-    window.addEventListener("keydown", (e) => { if (e.key === "Escape") cancelPlacement(); });
   }
+
+  /* ═════════ selection (ICs) + Delete ═════════ */
+  let selPart = null;
+  function selectPart(id, quiet) {
+    selPart = id || null;
+    ELS("#partLayer .dipbody").forEach((el) => el.classList.toggle("sel", el.dataset.partId === selPart));
+    if (id && !quiet) window.EBAUB.WIRING.selectWire(null);
+  }
+  function deleteSelectedPart() {
+    if (!selPart) return false;
+    const id = selPart; selPart = null;
+    window.SIM.removePart(id);
+    window.EBAUB.rebuildHash();
+    toast("পার্ট সরানো হলো", "", 1200);
+    return true;
+  }
+  window.EBAUB.selectPart = selectPart;
+  window.EBAUB.deleteSelectedPart = deleteSelectedPart;
+  on("parts", () => { if (selPart && !state.parts.some((p) => p.id === selPart)) selPart = null; ELS("#partLayer .dipbody").forEach((el) => el.classList.toggle("sel", el.dataset.partId === selPart)); });
 
   /* ═════════ net monitor ═════════ */
   let netFilter = "";
   const WATCH = [
-    ["P_VCC", "+VCC"], ["P_5V", "+5V"], ["P_GND", "GND"], ["P_N5", "−5V"], ["FG_OUT", "FG OUT"],
+    ["P_VCC", "+VCC"], ["P_5V", "+5V"], ["P_GND", "GND"], ["P_N5", "−5V"], ["FG_OUT", "FG SQ"], ["FG_SINE", "FG SINE"], ["FG_TRI", "FG TRI"],
     ["SW0", "SW0"], ["SW1", "SW1"], ["SW2", "SW2"], ["SW3", "SW3"], ["SW4", "SW4"], ["SW5", "SW5"], ["SW6", "SW6"], ["SW7", "SW7"],
     ["LEVEL0", "LEVEL0"], ["LEVEL1", "LEVEL1"], ["PULSE0", "PULSE0"], ["PULSE1", "PULSE1"],
     ["LED0", "LED0"], ["LED1", "LED1"], ["LED2", "LED2"], ["LED3", "LED3"], ["LED4", "LED4"], ["LED5", "LED5"], ["LED6", "LED6"], ["LED7", "LED7"],
@@ -218,38 +248,29 @@
   ];
   function doctorScan() {
     const out = [];
-    if (!state.power) out.push(["bad", "✗", "Power বন্ধ — মাস্টার রকার চালু করো (P)"]);
-    else out.push(["ok", "✓", "Power rail ঠিক আছে — +5V / GND লাইভ"]);
-    const shorts = window.SIM.shortNets();
-    if (shorts.length) out.push(["bad", "✗", "SHORT / conflict: " + shorts.join(" · ") + " — কোনো আউটপুট সরাসরি GND বা অন্য আউটপুটে যাচ্ছে কি না দেখো"]);
+    const S = window.SIM;
+    if (!state.power) out.push(["bad", "✗", "Power বন্ধ — বোর্ডের পাওয়ার সুইচ চালু করো (P)"]);
+    else out.push(["ok", "✓", "Power চালু আছে"]);
+    const shorts = S.shortNets();
+    if (shorts.length) out.push(["bad", "✗", "Short বা দুটো আউটপুট একসাথে জোড়া: " + shorts.join(" · ") + " — কোনো আউটপুট সরাসরি GND বা আরেকটা আউটপুটে যাচ্ছে কি না দেখো"]);
     for (const part of state.parts) {
-      const def = window.SIM.IC_DEFS[part.type];
-      const vcc = window.SIM.logicAt(window.SIM.legNode(part, 14));
-      const gnd = window.SIM.logicAt(window.SIM.legNode(part, 7));
-      if (vcc !== 1) out.push(["bad", "✗", `${def.name}: pin 14 (VCC) +5V পাচ্ছে না — IC কাজ করবে না`]);
-      else if (gnd !== 0) out.push(["bad", "✗", `${def.name}: pin 7 (GND) গ্রাউন্ড হয়নি`]);
-      else out.push(["ok", "✓", `${def.name}: পাওয়ার সংযোগ ঠিক (pin 14 ↔ +5V, pin 7 ↔ GND)`]);
-      const outs = def.kind === "gates" ? window.SIM.QUAD_PINOUT.map((g) => g.Y) :
-        def.kind === "not" ? window.SIM.HEX_PINOUT.map((g) => g.Y) : window.SIM.FF_PINOUT.map((p) => p.Q);
-      let connected = 0;
-      for (const pin of outs) {
-        const net = window.SIM.netOfNode(window.SIM.legNode(part, pin));
-        if (net && net.members.length > 1) connected++;
-      }
-      if (connected === 0) out.push(["warn", "•", `${def.name}: কোনো আউটপুট কানেক্টেড নেই — LED0-তে তার দাও`]);
-      // input side
-      const ins = def.kind === "gates" ? window.SIM.QUAD_PINOUT.flatMap((g) => [g.A, g.B]) :
-        def.kind === "not" ? window.SIM.HEX_PINOUT.map((g) => g.A) :
-          window.SIM.FF_PINOUT.flatMap((p) => [p.D, p.CLK]);
-      let floatIns = 0;
-      for (const pin of ins) {
-        const net = window.SIM.netOfNode(window.SIM.legNode(part, pin));
-        if (!net || net.value === null || net.value === undefined) floatIns++;
-      }
-      if (floatIns) out.push(["warn", "•", `${def.name}: ${floatIns}টা ইনপুট ফ্লোটিং — TTL-এ floating ≡ HIGH ধরা হয়, কিন্তু স্বাভাবিক বিশ্লেষণের জন্য +5V বা switch-এ জোড়ো`]);
+      const def = S.IC_DEFS[part.type];
+      if (!def) continue;                                   // discrete parts have no supply pins
+      const { vcc: vccPin, gnd: gndPin } = S.supplyPins(def);
+      const vcc = S.logicAt(S.legNode(part, vccPin));
+      const gnd = S.logicAt(S.legNode(part, gndPin));
+      if (vcc !== 1) out.push(["bad", "✗", `${def.name}: pin ${vccPin} (VCC) +5V পাচ্ছে না — IC চলবে না`]);
+      else if (gnd !== 0) out.push(["bad", "✗", `${def.name}: pin ${gndPin} (GND) গ্রাউন্ডে যায়নি`]);
+      else out.push(["ok", "✓", `${def.name}: পাওয়ার ঠিক (pin ${vccPin} → +5V, pin ${gndPin} → GND)`]);
+      const info = window.EBAUB.pinInfo(part.type) || [];
+      const outs = info.filter((p) => p.role === "out"), ins = info.filter((p) => p.role === "in" || p.role === "en");
+      const used = (p) => { const net = S.netOfNode(S.legNode(part, p.n)); return net && net.members.length > 1; };
+      if (outs.length && !outs.some(used)) out.push(["warn", "•", `${def.name}: কোনো আউটপুট কোথাও জোড়া নেই — আউটপুট একটা LED-এ দাও`]);
+      const open = ins.filter((p) => !used(p));
+      if (open.length) out.push(["warn", "•", `${def.name}: ${open.length}টা ইনপুট খোলা (${open.slice(0, 6).map((p) => p.name).join(", ")}${open.length > 6 ? "…" : ""}) — switch বা +5V/GND-এ জোড়ো`]);
     }
-    if (state.parts.length === 0 && state.wires.length) out.push(["warn", "•", "IC নেই — Parts tray থেকে 7400/7408/7432 ইত্যাদি বসাও"]);
-    if (!state.wires.length && state.parts.length === 0) out.push(["warn", "•", "বোর্ড খালি — Experiments ট্যাব থেকে একটা ল্যাব শুরু করো"]);
+    if (state.parts.length === 0 && state.wires.length) out.push(["warn", "•", "কোনো IC নেই — Parts থেকে IC টেনে এনে breadboard-এ বসাও"]);
+    if (!state.wires.length && state.parts.length === 0) out.push(["warn", "•", "বোর্ড খালি — Experiments ট্যাব থেকে একটা ল্যাব বেছে নাও"]);
     return out;
   }
 
@@ -263,18 +284,14 @@
       const lg = v === null || v === undefined ? (conflict ? "bad" : "") : v >= 2 ? "hi" : "lo";
       return `<div class="net-item"><span class="lvl ${lg}"></span>${label}<span class="v">${v === null || v === undefined ? (conflict ? "conflict" : "—") : (v / 5).toFixed(2)}</span></div>`;
     });
-    // IC legs
+    // IC outputs
     for (const part of state.parts) {
       const def = window.SIM.IC_DEFS[part.type];
-      let outs = [];
-      if (def.kind === "gates") outs = window.SIM.QUAD_PINOUT.map((g) => [g.Y, "Y" + g.g]);
-      if (def.kind === "not") outs = window.SIM.HEX_PINOUT.map((g) => [g.Y, "Y" + g.g]);
-      if (def.kind === "ff") outs = window.SIM.FF_PINOUT.map((p) => [p.Q, "Q" + p.g]);
-      for (const [pin, nm] of outs) {
-        const node = window.SIM.legNode(part, pin);
-        const v = window.SIM.valOf(node);
+      if (!def) continue;
+      for (const p of (window.EBAUB.pinInfo(part.type) || []).filter((q) => q.role === "out")) {
+        const v = window.SIM.valOf(window.SIM.legNode(part, p.n));
         const lg = v === null ? "" : v >= 2 ? "hi" : "lo";
-        rows.push(`<div class="net-item"><span class="lvl ${lg}"></span>${def.name} ${nm} <small>p${pin}</small><span class="v">${v === null ? "—" : (v / 5).toFixed(2)}</span></div>`);
+        rows.push(`<div class="net-item"><span class="lvl ${lg}"></span>${def.name} ${p.name} <small>p${p.n}</small><span class="v">${v === null ? "—" : (v / 5).toFixed(2)}</span></div>`);
       }
     }
     const doc = doctorScan();
@@ -301,49 +318,51 @@
 
   /* ═════════ guide panel ═════════ */
   const GUIDE = [
-    ["power", "Power & Indicators", "মাস্টার রকার সুইচ — পুরো বোর্ড চালু/বন্ধ। চারটা লাল LED দেখায় +5V, −V, +V, +5V রেল ঠিক আছে কিনা; SHORT হলে সতর্ক করে।"],
-    ["psu", "DC Power Supply", "দুইটা সবুজ knob দিয়ে **+V (0…+5V)** আর **−V (0…−5V)** অ্যাডজাস্ট করো। +VCC, +5V, GND, −5V, −VCC সকেটে তার লাগাও।"],
-    ["probe", "3-State Logic Probe", "প্রোবের **IN** পিনে সিগন্যাল দাও, **GND** পিন গ্রাউন্ড করো। HIGH = সবুজ, LOW = লাল, BAD/open = হলুদ। ডিজিটে H / L / F দেখাবে।"],
-    ["fg", "Function Generator", "বড় knob ঘুরিয়ে তরঙ্গ বাছো (∿ sine, ⊓ square, ⋀ triangle, ramp)। RANGE = 10Hz…100kHz, AMPLITUDE = 0…100%। OUT সকেট থেকে তরঙ্গ নাও।"],
-    ["db25", "25-pin D Connector", "DB25 A ও B — দুটো বাহ্যিক সংযোগ পোর্ট। যেকোনো পিনে তার দেওয়া যায় (74xx IC-এর মতো কাজ করে না, শুধু সংযোগ)।"],
-    ["led8", "8-Bit LED Display", "প্রতিটি LED-এর নিচে একটা সকেট — সিগন্যাল HIGH হলে লাল LED জ্বলে। বাইনারি আউটপুট দেখার সবচেয়ে সহজ উপায়।"],
-    ["pulse", "Pulse Switches", "মুহূর্তের জন্য HIGH দিতে — clock pulse হিসেবে D flip-flop-এ খুব কাজে লাগে। চেপে ধরলে 1, ছাড়লে 0।"],
-    ["level", "Level Switches", "+5V আর −5V-এর মধ্যে টগল — অ্যানালগ ইনপুট বা bipolar সিগন্যাল দেখাতে।"],
-    ["data", "Data Switches 0–7", "আটটা টগল সুইচ — প্রতিটার পাশে সকেট। টগল করলে HIGH (↑) / LOW (↓)। লজিক ইনপুটের মূল উৎস এটাই।"],
-    ["meter", "Current Meter", "অ্যানালগ mA মিটার — বোর্ডে IC বসিয়ে পাওয়ার দিলে কারেন্ট খরচ বেড়ে যায়, কাঁটা সরে।"],
-    ["spk", "Speaker 8Ω·1W", "POWER STAGE-এর পাশে +/− পিনে অডিও সিগন্যাল দিলে শব্দ হয়। Function generator-এর সাথে জুড়ে দিলে টোন শোনা যায়।"],
-    ["dvm", "DVM (Digital Voltmeter)", "ডিজিটাল ভোল্টমিটার। **+** আর **−** পিনে প্রোব দাও; রেঞ্জ knob = 200m / 2V / 20V / 200V। ফ্লোটিং পিনে ---- দেখাবে।"],
-    ["ff", "Flip Flop", "দুইটা স্বাধীন D flip-flop মডিউল (FF1, FF2)। খাঁটি D F/F: CLK-এর উত্থানে D → Q। CLR = 0 করলে Q রিসেট, PRE = 0 করলে Q সেট। VCC আর GND পিনে পাওয়ার দিতে ভুলো না!"],
-    ["io", "I/O Connectors", "BNC কানেক্টর আর লাল banana পোস্ট — স্কোপ/মিটার সংযোগের জন্য। যেকোনো তার এখানে আসা-যাওয়া করতে পারে।"]
+    ["power", "Power · পাওয়ার", "ওপরের সুইচ ওপরে তুললে বোর্ড চালু হয় (কীবোর্ডে P)। লাল LED জ্বললে পাওয়ার আছে। শর্ট সার্কিট হলে নিচের চারটা LED সতর্ক করে।"],
+    ["psu", "DC Power Supply", "+5V, GND, −5V সকেট থেকে তার টেনে সার্কিটে পাওয়ার দাও। দুটো সবুজ knob দিয়ে +V (0 থেকে +5V) আর −V (0 থেকে −5V) বদলাও।"],
+    ["probe", "Logic Probe", "IN সকেটে যে তার লাগাবে তার অবস্থা দেখাবে: HIGH হলে সবুজ, LOW হলে লাল, ফাঁকা হলে হলুদ। GND সকেট গ্রাউন্ডে দাও।"],
+    ["fg", "Function Generator", "তিনটা আউটপুট একসাথে চলে: sine, triangle, square। RANGE knob দিয়ে ফ্রিকোয়েন্সির ধাপ (10 Hz থেকে 100 kHz), বড় হলুদ knob দিয়ে সূক্ষ্ম মান ঠিক করো। AMPLITUDE দিয়ে sine/triangle-এর উচ্চতা।"],
+    ["db25", "25-pin D Connector", "A আর B দুটো পোর্ট। প্রতিটা ছিদ্র একটা আলাদা সংযোগ — শুধু তার লাগানোর জন্য।"],
+    ["led8", "8-bit LED Display", "প্রতিটা LED-এর নিচের সকেটে সিগন্যাল দাও। HIGH হলে LED জ্বলে। LED 0 থেকে 7।"],
+    ["pulse", "Pulse Switches", "বোতাম চেপে ধরলে 1, ছাড়লে 0 — ক্লক পালস দেওয়ার জন্য। কীবোর্ডে Z আর X।"],
+    ["level", "Level Switches", "সুইচ ওপরে = +5V, নিচে = −5V। কীবোর্ডে Shift+8 আর Shift+9।"],
+    ["data", "Data Switches 0–7", "ওপরে = 1, নিচে = 0। কীবোর্ডে Shift+0 থেকে Shift+7। ওপরের বারে বাইনারি মান দেখা যায়; +1 চাপলে বাইনারি গণনা হয়, 0 আর FF দিয়ে সব নিচে/ওপরে।"],
+    ["meter", "Current Meter", "কাঁটা দেখায় বোর্ডের মোট কারেন্ট। IC বসিয়ে পাওয়ার দিলে কাঁটা একটু সরে।"],
+    ["spk", "Speaker", "+ আর − সকেটে অডিও সিগন্যাল দাও। Function Generator-এর square আউটপুট জুড়লে টোন শোনা যাবে।"],
+    ["dvm", "Digital Voltmeter", "+ সকেট মাপার পয়েন্টে, − সকেট GND-তে। Knob দিয়ে রেঞ্জ বাছো (200m, 2V, 20V, 200V)। খোলা থাকলে ---- দেখায়।"],
+    ["ff", "Flip Flop", "দুটো আলাদা D flip-flop। ক্লকের উঠতি ধারে D-এর মান Q-তে যায়। CLR = 0 দিলে Q = 0, PRE = 0 দিলে Q = 1। VCC আর GND-তে পাওয়ার দিতে ভুলো না।"],
+    ["io", "I/O Connectors", "প্রতিটা সারির ছোট সকেট, লাল জ্যাক আর BNC — তিনটাই একই সংযোগ। যেকোনো একটায় তার দাও।"]
   ];
   function renderGuide() {
     const tab = EL("#tab-guide");
     if (!tab) return;
     tab.innerHTML = `<div class="guide-grid">${GUIDE.map(([k, t, d]) => `
-      <div class="guide-card" data-key="${k}" style="cursor:pointer" title="Click to highlight on the board"><h4><span class="dot"></span>${t}</h4><p>${d}</p></div>`).join("")}
-      <div class="guide-card"><h4><span class="dot"></span>Shortcuts · শর্টকাট</h4>
-        <p><b><span class="kbd">P</span></b> power toggle · <b><span class="kbd">Esc</span></b> cancel/wire abort · <b><span class="kbd">Ctrl</span>+<span class="kbd">Z</span>/<span class="kbd">Y</span></b> undo/redo · <b><span class="kbd">1</span>…<span class="kbd">8</span></b> wire colour · <b><span class="kbd">Del</span></b> remove selected wire.</p>
+      <div class="guide-card" data-key="${k}" style="cursor:pointer" title="বোর্ডে দেখতে ক্লিক করো"><h4><span class="dot"></span>${t}</h4><p>${d}</p></div>`).join("")}
+      <div class="guide-card"><h4><span class="dot"></span>Mouse · Touch</h4>
+        <p><b>Scroll</b> = zoom · ফাঁকা জায়গায় <b>টেনে</b> বোর্ড সরানো · <b>Double-click</b> = পুরো বোর্ড · দুই আঙুলে pinch করে zoom। হোল থেকে হোলে <b>টেনে</b> তার লাগাও; তার বা IC ক্লিক করে <span class="kbd">Delete</span>।</p>
+      </div>
+      <div class="guide-card"><h4><span class="dot"></span>Shortcuts</h4>
+        <p><span class="kbd">P</span> power · <span class="kbd">0</span> fit · <span class="kbd">B</span> breadboard · <span class="kbd">+</span> <span class="kbd">−</span> zoom · <span class="kbd">V</span> <span class="kbd">W</span> <span class="kbd">H</span> select/wire/pan · <span class="kbd">1</span>–<span class="kbd">8</span> তারের রং · <span class="kbd">Ctrl</span>+<span class="kbd">Z</span> / <span class="kbd">Y</span> undo/redo · <span class="kbd">Esc</span> বাতিল</p>
       </div></div>`;
     ELS(".guide-card[data-key]", tab).forEach((card) => {
-      card.addEventListener("click", () => {
-        emit("highlight", card.dataset.key);
-        emit("highlight", card.dataset.key); // re-trigger scroll
-      });
+      card.addEventListener("click", () => emit("highlight", card.dataset.key));
     });
   }
 
-  /* panel guide highlight */
+  /* panel guide highlight: glow the module and zoom the view to it */
   function initPanelGuide() {
     const map = {};
     ELS("[data-guide]").forEach((el) => { map[el.dataset.guide] = el; });
+    let t = 0;
     on("highlight", (key) => {
       Object.values(map).forEach((el) => el.classList.remove("glowmod"));
-      if (key && map[key]) {
-        map[key].classList.add("glowmod");
-        map[key].scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
-      }
+      clearTimeout(t);
+      const el = key && map[key];
+      if (!el) return;
+      el.classList.add("glowmod");
+      window.EBAUB.VIEW.focusRect({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }, 70);
+      t = setTimeout(() => el.classList.remove("glowmod"), 4500);
     });
-    // listening in guide mode: hover table rows
   }
 
   /* ═════════ palette ═════════ */
@@ -404,7 +423,7 @@
       power: state.power,
       vAdj: state.vAdj, vNeg: state.vNeg,
       data: state.data.slice(), level: state.level.slice(),
-      wave: state.wave, range: state.range, amp: state.amp, dvmRange: state.dvmRange,
+      fineKnob: state.fineKnob || 0, range: state.range, amp: state.amp, dvmRange: state.dvmRange,
       parts: state.parts.map((p) => ({ type: p.type, u: p.u, c: p.c, topRow: p.topRow })),
       wires: state.wires.map((w) => ({ a: encPin(w.a), b: encPin(w.b), color: w.color })).filter((w) => w.a && w.b)
     };
@@ -413,7 +432,7 @@
     state.parts.length = 0;
     window.SIM.renderParts();
     (d.parts || []).forEach((p) => {
-      if (window.SIM.IC_DEFS[p.type]) window.SIM.placePart(p.type, p.u, p.c, p.topRow);
+      if (window.SIM.IC_DEFS[p.type] || window.SIM.PART_DEFS[p.type]) window.SIM.placePart(p.type, p.u, p.c, p.topRow);
     });
     state.wires = [];
     (d.wires || []).forEach((w) => {
@@ -427,8 +446,10 @@
       });
     }
     if (Array.isArray(d.level)) d.level.forEach((v, i) => { state.level[i] = v ? 1 : 0; const el = EL("#lvl" + i); if (el) el.setAttribute("aria-checked", v ? "true" : "false"); });
-    if (d.wave !== undefined) { const k = EL("#knobWave"); if (k) { k.dataset.val = d.wave; emit("knob:knobWave", d.wave); } }
-    if (d.dvmRange !== undefined) { const k = EL("#knobDvm"); if (k) { k.dataset.val = d.dvmRange; emit("knob:knobDvm", d.dvmRange); } }
+    const setK = (id, v) => { const k = EL("#" + id); if (k && k._setVal && v !== undefined && v !== null) k._setVal(+v, true); };
+    setK("knobVA", d.vAdj); setK("knobVN", d.vNeg); setK("knobRange", d.range); setK("knobAmp", d.amp);
+    setK("knobWave", d.fineKnob !== undefined ? d.fineKnob : 0); setK("knobDvm", d.dvmRange);
+    window.EBAUB.paintDataBar && window.EBAUB.paintDataBar();
     if (d.power && !state.power) EL("#pwrSwitch").click();
     window.EBAUB.WIRING.drawWires();
     window.EBAUB.relayoutPins();
@@ -477,68 +498,52 @@
 
   /* ═════════ mission ═════════ */
   function openMission() {
-    const done = Object.keys(state.done || {}).length;
+    const done = Object.keys(JSON.parse(localStorage.getItem("ebaubCurriculum") || "{}").done || {}).length;
     modal(`
       <div class="mission-modal">
         <div class="mm-head">
           <img src="assets/logo.png" alt="EBAUB CSE" class="mm-logo">
           <div>
-            <h2>EBAUB Virtual Lab — Mission Document</h2>
-            <p style="margin:2px 0 0">Department of Computer Science &amp; Engineering · EXIM Bank Agricultural University Bangladesh</p>
+            <h2>EBAUB Virtual Lab — লক্ষ্য</h2>
+            <p style="margin:2px 0 0">Department of CSE · EXIM Bank Agricultural University Bangladesh</p>
           </div>
         </div>
         <div class="mm-block">
-          <h3>🎯 Mission</h3>
-          <p>প্রতিটি CSE শিক্ষার্থী যেন <b>হাতে-কলমে ডিজিটাল লজিক</b> শেখে — বিনা খরচে, বিনা ক্ষতিতে।
-          একটা ল্যাব বেঞ্চে একসাথে ৬০ জন বসতে পারে না, IC পুড়ে গেলে বদলাতে সময় লাগে।
-          এই ভার্চুয়াল বেঞ্চে প্রত্যেকে <b>নিজের গতিতে</b> সার্কিট বানাবে, ভুল করবে, মাপবে, প্রমাণ করবে —
-          আর রাত ২টায় ল্যাব প্র্যাকটিসও করতে পারবে।</p>
+          <h3>🎯 কেন এই ল্যাব?</h3>
+          <p>প্রতিটা শিক্ষার্থী যেন ডিজিটাল লজিক <b>নিজের হাতে</b> শেখে — বিনা খরচে, IC পোড়ার ভয় ছাড়া, যখন খুশি।
+          ল্যাবের বেঞ্চে সবাই একসাথে বসতে পারে না। এখানে সবাই নিজের গতিতে সার্কিট বানাতে, ভুল করতে আর ঠিক করতে পারবে।</p>
         </div>
         <div class="mm-grid">
-          <div class="mm-card">
-            <h4>1 · Understand</h4>
-            <p>প্রতিটি ল্যাবে আগে <b>লক্ষ্য (aim)</b>, তারপর <b>ধাপে ধাপে নির্দেশনা</b> — বাংলায়, বাইরের লিংক ছাড়াই।</p>
-          </div>
-          <div class="mm-card">
-            <h4>2 · Build</h4>
-            <p>SB-700 বোর্ডের হুবহু layout-এ <b>তার লাগাও</b>, <b>real DIP IC</b> বসাও (7400/08/32/86/04/7474)।</p>
-          </div>
-          <div class="mm-card">
-            <h4>3 · Measure</h4>
-            <p>DVM, probe, scope, mA meter — যন্ত্রপাতি যা করে, তা-ই করে। <b>মিথ্যা রিডিং নেই</b>।</p>
-          </div>
-          <div class="mm-card">
-            <h4>4 · Prove</h4>
-            <p><b>Run test</b> নিজেই সব ইনপুট চালিয়ে truth table মিলিয়ে দেয় — হাতে পাস/ফেল প্রমাণ।</p>
-          </div>
+          <div class="mm-card"><h4>1 · বোঝো</h4><p>প্রতিটা ল্যাবে আগে লক্ষ্য আর সহজ ব্যাখ্যা।</p></div>
+          <div class="mm-card"><h4>2 · বানাও</h4><p>SB-700 বোর্ডের মতোই সাজানো। তার লাগাও, IC বসাও।</p></div>
+          <div class="mm-card"><h4>3 · মাপো</h4><p>DVM, probe, scope আর meter দিয়ে সিগন্যাল দেখো।</p></div>
+          <div class="mm-card"><h4>4 · যাচাই করো</h4><p><b>Run test</b> চাপলে সব input চালিয়ে truth table মিলিয়ে দেয়।</p></div>
         </div>
         <div class="mm-block">
-          <h3>📌 Objectives (SMART)</h3>
+          <h3>📌 লক্ষ্যমাত্রা</h3>
           <ul>
-            <li><b>O1</b> — সেমিস্টারের ১১টা ল্যাব (NAND→Flip-Flop→FG) মাত্র ৩০ মিনিটে নিজে সম্পন্ন করা</li>
-            <li><b>O2</b> — প্রতিটা গেটের ট্রুথ টেবিল নিজে বের করে <b>auto-check</b> দিয়ে প্রমাণ করা</li>
-            <li><b>O3</b> — নিয়মিত ৩টে common মিসটেক ধরতে শেখা: power না দেওয়া, pin 14/7 ভুলে যাওয়া, floating input</li>
-            <li><b>O4</b> — Circuit Doctor-এর রিপোর্ট পড়ে নিজে debug শেখা — ভিভায় ফেল করার ভয় কমা</li>
+            <li>সেমিস্টারের ১১টা ল্যাব নিজে করে ফেলা।</li>
+            <li>প্রতিটা গেটের truth table নিজে বের করে auto-check দিয়ে মেলানো।</li>
+            <li>সাধারণ ভুল ধরতে শেখা: power না দেওয়া, pin 14/7 ভুলে যাওয়া, input ফাঁকা রাখা।</li>
+            <li>Circuit Doctor-এর রিপোর্ট পড়ে নিজে ভুল খুঁজে বের করা।</li>
           </ul>
         </div>
         <div class="mm-block">
-          <h3>📊 Progress</h3>
+          <h3>📊 তোমার অগ্রগতি</h3>
           <div class="mm-prog">
-            <div><b>${done}/11</b><span>labs complete</span></div>
-            <div><b>${state.wires.length}</b><span>wires drawn</span></div>
-            <div><b>${state.parts.length}</b><span>ICs placed</span></div>
-            <div><b>${(state.done && state.done[9]) ? "✓" : "—"}</b><span>flip-flop mastery</span></div>
+            <div><b>${done}/11</b><span>ল্যাব শেষ</span></div>
+            <div><b>${state.wires.length}</b><span>তার</span></div>
+            <div><b>${state.parts.length}</b><span>IC বসানো</span></div>
           </div>
         </div>
         <div class="mm-block">
-          <h3>📝 Assessment (how the dept can grade)</h3>
-          <p>The <b>Run test</b> score of each experiment is stored locally. Students can hit <b>Save JSON</b>
-          and submit the file, or show the lab list with green ✓ marks in class. No server — privacy-safe.</p>
+          <h3>📝 জমা দেওয়া</h3>
+          <p>Run test-এর ফল এই ব্রাউজারেই থাকে। চাইলে <b>Save</b> বাটনে সার্কিট ফাইল নামিয়ে শিক্ষককে দিতে পারো। কোনো সার্ভার নেই।</p>
         </div>
       </div>
     `);
   }
-  function updateMissionStats() {
+    function updateMissionStats() {
     const e = EL("#msExp"), w = EL("#msWires"), p = EL("#msParts");
     if (e) e.textContent = Object.keys(state.done || {}).length;
     if (w) w.textContent = state.wires.length;
@@ -553,21 +558,23 @@
   /* ═════════ help modal ═════════ */
   function openHelp() {
     modal(`
-      <h2>EBAUB Virtual Lab — কীভাবে চালাবে?</h2>
-      <p style="color:#8a8474;font-size:12px;margin-bottom:14px">EXIM Bank Agricultural University Bangladesh · SB-700 trainer replica · 100% browser-এ চলে</p>
+      <h2>কীভাবে চালাবে?</h2>
+      <p style="color:#8a8474;font-size:12px;margin-bottom:14px">EBAUB Virtual Lab · SB-700 বোর্ডের হুবহু প্রতিলিপি · পুরোটা ব্রাউজারে চলে</p>
       <h3>১. Power চালু করো</h3>
-      <p>বাঁয়ে উপরের <b>POWER</b> রকার সুইচ ক্লিক করো (অথবা <span class="kbd">P</span>)। চারটা লাল ইন্ডিকেটর জ্বললেই বোর্ড লাইভ।</p>
-      <h3>২. তার লাগাও (Wire)</h3>
-      <p>যেকোনো সকেটের ওপর <b>ক্লিক</b> করো → আরেকটা সকেটে <b>ক্লিক</b> করো। অথবা প্রথম পিন থেকে <b>ড্র্যাগ</b> করে দ্বিতীয় পিনে ছাড়ো। তারের ওপর ক্লিক করলে মুছে যাবে। রং বদলাতে <span class="kbd">1</span>–<span class="kbd">8</span>।</p>
+      <p>বোর্ডের বাঁ-ওপরের ছোট সুইচ ওপরে তোলো (কীবোর্ডে <span class="kbd">P</span>)। লাল LED জ্বললে বোর্ড চালু।</p>
+      <h3>২. তার লাগাও</h3>
+      <p>যেকোনো সকেট বা breadboard-এর ছিদ্র থেকে <b>টেনে</b> আরেকটা ছিদ্রে ছাড়ো। অথবা এক ছিদ্রে ক্লিক, তারপর আরেকটায় ক্লিক। তারে ক্লিক করে <span class="kbd">Delete</span> চাপলে মুছে যাবে। রং বদলাতে <span class="kbd">1</span>–<span class="kbd">8</span>।</p>
       <h3>৩. IC বসাও</h3>
-      <p>উপরে-right corner-এর 🧩 <b>Parts</b> বাটনে ক্লিক করে IC বেছে নাও, তারপর breadboard-এর গর্তে ক্লিক করো। IC-এর গায়ে ক্লিক করলে সরবে।</p>
-      <h3>৪. Experiment চালাও</h3>
-      <p>নিচের <b>Experiments</b> ট্যাব থেকে একটা এক্সপেরিমেন্ট বেছে নাও। <b>⚡ Auto-setup</b> চাপলে প্রয়োজনীয় IC + তার নিজে থেকেই লাগে; <b>Run test</b> চাপলে ট্রুথ টেবিল অটো যাচাই হয়।</p>
-      <h3>৫. যন্ত্রপাতি</h3>
-      <p><b>DVM</b> = ভোল্টমিটার, <b>Logic Probe</b> = HIGH/LOW/open, <b>Scope</b> ট্যাব = ওয়েভফর্ম, <b>Speaker</b> = টোন (সাউন্ড চালু রাখো)।</p>
-      <h3>Why is my LED not glowing?</h3>
-      <p>১) Power চালু? ২) তারের দুই প্রান্ত কি ঠিক পিনে? ৩) IC-এর pin 14 → +5V আর pin 7 → GND লাগানো আছে?</p>
-      <p style="margin-top:16px;color:#6f6a5e;font-size:11px">Version 1.0 · build: static HTML+JS · no external dependencies · works offline · © EBAUB</p>
+      <p>ওপরের 🧩 <b>Parts</b> বাটন চাপো। IC টেনে breadboard-এ ছাড়ো — সবুজ ছায়া মানে ঠিক জায়গা, লাল মানে জায়গা ভরা। IC-তে ক্লিক করে <span class="kbd">Delete</span> চাপলে সরে যাবে, টেনে নিলে সরানো যায়।</p>
+      <h3>৪. Zoom আর সরানো</h3>
+      <p><b>Scroll</b> করলে zoom হয়। ফাঁকা জায়গায় <b>টেনে</b> বোর্ড সরাও। Double-click করলে পুরো বোর্ড দেখা যায়। <b>Breadboard</b> বাটন (বা <span class="kbd">B</span>) breadboard-এ zoom করে। ফোনে দুই আঙুলে pinch করো।</p>
+      <h3>৫. সুইচ</h3>
+      <p>Data switch ওপরে = 1, নিচে = 0। ক্লিক করো, অথবা <span class="kbd">Shift</span>+<span class="kbd">0</span>…<span class="kbd">7</span>। বারে বাইনারি মান দেখা যায়; <b>+1</b> চাপলে এক এক করে গোনে। Pulse বোতাম: <span class="kbd">Z</span> আর <span class="kbd">X</span>।</p>
+      <h3>৬. Experiment</h3>
+      <p>পাশের <b>Experiments</b> ট্যাবে একটা ল্যাব বাছো। <b>⚡ Auto-setup</b> IC আর তার নিজে লাগিয়ে দেয়। <b>Run test</b> truth table মিলিয়ে দেখে।</p>
+      <h3>LED জ্বলছে না?</h3>
+      <p>১) Power চালু আছে? ২) তারের দুই মাথা ঠিক ছিদ্রে? ৩) IC-এর pin 14 → +5V আর pin 7 → GND দেওয়া আছে?</p>
+      <p style="margin-top:16px;color:#6f6a5e;font-size:11px">Version 2.0 · static HTML + JS · offline চলে · © EBAUB</p>
     `);
   }
 
@@ -577,10 +584,8 @@
     const y = EL("#year"); if (y) y.textContent = new Date().getFullYear();
 
     // toolbar
-    EL("#fitB").addEventListener("click", () => fitBoard("full"));
-    EL("#ziB").addEventListener("click", () => setZoom((window._zoom || 1) * 1.2));
-    EL("#zoB").addEventListener("click", () => setZoom((window._zoom || 1) / 1.2));
-    EL("#trayB").addEventListener("click", (e) => openTray(e.currentTarget));
+    buildTray();
+    EL("#trayB").addEventListener("click", () => openTray());
     EL("#saveB").addEventListener("click", saveJSON);
     EL("#loadB").addEventListener("click", () => EL("#fileIn").click());
     EL("#fileIn").addEventListener("change", (e) => {
@@ -593,19 +598,11 @@
     EL("#modalX").addEventListener("click", closeModal);
     EL("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
 
-    document.addEventListener("click", (e) => {
-      const pop = EL("#trayPop");
-      if (!pop.hidden && !pop.contains(e.target) && e.target.id !== "trayB" && !e.target.closest("#trayB")) pop.hidden = true;
-    });
-
     initPlacement();
     initPanelGuide();
     initPalette();
     renderGuide();
     renderNets();
-    window.addEventListener("resize", fitSoon);
-    window.addEventListener("orientationchange", fitSoon);
-    fitBoard();
 
     // boot splash out
     setTimeout(() => {
@@ -632,31 +629,9 @@
     if (window.innerWidth < 760 && window.innerHeight > window.innerWidth) {
       setTimeout(() => toast("📱 ফোন ঘুরিয়ে landscape করলে বোর্ড বড় দেখাবে — তবু এখনই ট্যাপ করে কাজ করা যাবে", "", 3800), 1800);
     }
-    // pinch-to-zoom + wheel zoom for the board area (mobile & trackpads)
-    (function initBoardZoom() {
-      const scroller = EL("#boardScroll");
-      if (!scroller) return;
-      let base = 1, pinchStart = 0;
-      scroller.addEventListener("wheel", (e) => {
-        e.preventDefault();
-        setZoom((window._zoom || 1) * Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY);
-      }, { passive: false });
-      scroller.addEventListener("touchstart", (e) => {
-        if (e.touches.length !== 2) return;
-        pinchStart = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-        base = window._zoom || 1;
-      }, { passive: true });
-      scroller.addEventListener("touchmove", (e) => {
-        if (e.touches.length !== 2 || !pinchStart) return;
-        e.preventDefault();
-        const a = e.touches[0], b = e.touches[1];
-        setZoom(base * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinchStart, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
-      }, { passive: false });
-      scroller.addEventListener("touchend", () => { pinchStart = 0; }, { passive: true });
-    })();
     loop(performance.now());
 
-    window.APP = { fitBoard, applyScale, renderNets, renderGuide, saveJSON, loadJSON, trayMode, serialize, restore };
+    window.APP = { fitBoard: () => {}, applyScale: () => {}, openTray, renderNets, renderGuide, saveJSON, loadJSON, trayMode, serialize, restore };
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

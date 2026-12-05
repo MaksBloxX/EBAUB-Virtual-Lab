@@ -26,6 +26,21 @@ live measurements and auto-checked tests.
 
 ---
 
+## ✨ v2.1 — board rebuilt from the real SB-700 photo
+
+* **Board** redrawn to the layout of the physical SB-700: power, DC supply, 3-state probe,
+  function generator (sine / triangle / square outputs), DB25 A/B, 8-bit LED, current meter,
+  speaker, DVM, flip-flops, I/O, pulse / level / data switches and the 3-block breadboard
+  (4 power-rail strips, 60 columns, rows A–J).
+* **Pan / zoom** (`js/view.js`): wheel zoom at the cursor, drag to pan, pinch, double-click = fit,
+  `B` = zoom to the breadboard. On wide screens the lab panel sits on the right so the board gets the full height.
+* **Wiring**: drag from any hole to any hole (or click–click); click a wire / IC and press `Delete`.
+* **Parts panel**: drag an IC onto the breadboard with a green/red snap preview; `i` button shows the pinout.
+* **Switches**: bat-handle toggles, binary read-out with `+1 / 0 / FF`, keys `Shift+0…7`, `Z` / `X` for the pulse buttons.
+* **IC pinouts now follow the datasheets** (74266, 7427, 74157, 7474 second flip-flop, 7483 with VCC = pin 5 / GND = pin 12,
+  7495 outputs on pins 13–10). The Circuit Doctor works for 14- and 16-pin chips.
+* **Scope** has a real time base (10 µs … 500 ms per division); the function generator is sampled finely.
+
 ## ✨ v2.0 — TinkerCAD-শৈলী ওয়ার্কফ্লো + ১১ ল্যাব সিলেবাস
 
 * 🧩 **Parts tray** — ২২টি পার্ট, ৪ ক্যাটাগরি (Logic Gates · Arithmetic/Data · Sequential · Discrete), লাইভ সার্চ
@@ -128,39 +143,39 @@ Each lab has:
 * **Circuits persist** — your wiring auto-saves in `localStorage`; Save/Load JSON also works
 * **Circuit Doctor** (Net Monitor tab) — checks power rails, IC VCC/GND, floating inputs, shorts
 
-## 📱 Screen sizes & mobile
+## 🖥 Screen sizes
 
-* **Fit-to-screen:** the breadboard auto-scales to the free area between the top bar and
-  the dock. Verified 1024×768 → 1920×1080 with no overlap.
-* **Short laptops (720p/768p):** the mission strip compacts, the dock slims to 220–250 px,
-  and the page scrolls vertically so the board never drops below a readable 0.42×.
-* **Zoom:** `Ctrl` + wheel (trackpad pinch) or **two-finger pinch** on the board scales
-  0.6×–2.6× without fighting the auto-fit.
-* **Phones:** portrait shows a compact board (0.28×) with the dock below; landscape
-  collapses the dock to a 132 px strip so the breadboard gets the height. All wiring,
-  tray and tests work with touch.
+* **Desktop / laptop (≥ 1100 px wide):** the board fills the left side, the lab panel is a side panel on the right
+  (fold it with the arrow in its header). Tested from 1280×720 up to 1920×1080.
+* **Smaller screens / tablets:** the lab panel goes below the board. Phones work but are not a design target.
+* **Zoom:** 0.2× … 4.5×, see *Shortcuts*. The whole board is one transformed element, so wires and pins never drift.
 
 ## ⌨️ Shortcuts
 
-`P` power · `Esc` cancel wire/selection · `Ctrl+Z` / `Ctrl+Y` undo/redo ·
-`1`–`8` jumper colour · click a wire to delete it.
+`P` power · `Shift+0…7` data switches · `Shift+8/9` level switches · `Z` / `X` pulse ·
+`V` select · `W` wire · `H` pan · `+` / `−` zoom · `0` fit board · `B` breadboard ·
+`1`–`8` wire colour · `Delete` remove selected wire / IC · `I` pinout of selected IC ·
+`Ctrl+Z` / `Ctrl+Y` undo / redo · `Esc` cancel.
 
 ---
 
 ## 📁 Structure
 
 ```
-index.html          layout of the SB-700 panel
-css/style.css       panel, modules, dock, responsive rules
+index.html          page shell + the SB-700 panel markup (1522 × 1351 px "photo" coordinates)
+css/style.css       top bar, dock / side panel, modals
+css/board.css       the board itself, switches, knobs, floating tools
 js/core.js          state, utils, 7-segment renderer, audio, bus
-js/board.js         breadboard/DB25/LEDs/switches/knobs + pin registry
+js/board.js         breadboard geometry, DB25, switches, knobs + pin registry
+js/view.js          pan / zoom engine
+js/pinouts.js       IC pin names + the pinout viewer
 js/sim.js           union-find net solver, IC & FF models, conflicts
 js/wiring.js        click/drag wiring, colours, undo/redo
 js/instruments.js   DVM, mA meter, probe, scope, speaker
 js/labs.js          legacy v1 experiments (kept for reference)
 js/curriculum.js    v2.0 — 11 syllabus labs, learn content, auto-setup, tests
 js/curriculum-ui.js curriculum UI — lab list, learn/build views, K-Map, scoring
-js/app.js           main loop, parts tray, doctor, save/load, fit + zoom
+js/app.js           main loop, parts panel, doctor, save/load
 js/schematic.js     auto IEEE schematic + SVG download
 assets/logo.png     official EBAUB CSE logo
 ```
@@ -177,9 +192,11 @@ automatically (the built-in shield is only a placeholder until then).
 * Board layout, silkscreen wording and section arrangement are modelled on the
   physical **SB-700 Portable Analog/Digital Laboratory CE** trainer in the
   university lab (reference photographs supplied by the lab).
-* Feature inspiration: the FEC DLD Virtual Lab and EEE Virtual Lab community
-  projects. **All code, graphics and text in this project are original** — no
-  source has been copied from those sites (their licences restrict redistribution).
+* Feature / look inspiration: the FEC DLD Virtual Lab (GPL-3.0 with additional terms) and the
+  EEE Virtual Lab community projects. **All code, graphics and text in this project are original** —
+  no source was copied from those sites. If you ever copy code from FEC DLD Virtual Lab, you must follow
+  its licence (GPL-3.0 + additional terms: keep "Developed and maintained by Shahriar Hossen Sajid" visible,
+  mark your version as modified, link https://github.com/sajid-sys/FEC-DLD-Virtual-Lab).
 * © 2026 EXIM Bank Agricultural University Bangladesh — built for teaching.
   You are free to reuse it inside EBAUB courses; for outside distribution please
   keep the EBAUB credit line.
@@ -187,14 +204,3 @@ automatically (the built-in shield is only a placeholder until then).
 ### Custom design
 
 Experiments প্যানেলের **Custom design** বাটনে ক্লিক করলে স্বাধীনভাবে সার্কিট তৈরি করা যায়। Parts tray থেকে কম্পোনেন্ট বেছে breadboard-এ বসান, Wire মোডে সংযোগ দিন এবং পাওয়ার চালু করে আউটপুট যাচাই করুন। **Curriculum-এ ফেরো** দিয়ে ল্যাবে ফিরে যাওয়া যায়।
-
-### সহজে শুরু করুন
-
-1. **Experiments** থেকে একটি ল্যাব বেছে নিন।
-2. **সার্কিট তৈরি করুন** চাপুন; অথবা **Custom design** থেকে নিজে পার্ট বসান।
-3. প্রয়োজন হলে POWER চালু করুন। DATA switch চাপলে ০ ও ১ বদলায়; সুইচের নম্বরের পাশে বর্তমান মান দেখা যায়।
-4. **পরীক্ষা করুন** চাপুন।
-
-উপরের + / − বোতাম দিয়ে বোর্ড বড় বা ছোট করুন; চার-কোণা বোতামে পুরো বোর্ড দেখুন। বোর্ডের ওপর mouse wheel বা ফোনে দুই আঙুলে pinch করেও zoom করা যায়। বড় বোর্ড দেখতে অনুভূমিক ও পৃষ্ঠার উল্লম্ব scroll ব্যবহার করুন।
-
-বোর্ডের ওপর mouse wheel ঘোরালে zoom হয়; বোর্ডের বাইরে ঘোরালে পৃষ্ঠা scroll হয়। পার্ট সরাতে সেটির গায়ে ধরে টানুন। বোর্ডে অনিচ্ছাকৃত text selection বন্ধ করা হয়েছে।

@@ -510,7 +510,7 @@
       theory: [
         ["Shift Reg", "প্রতি clock-এ সব বিট ডানে সরে, নতুন বিট সবচেয়ে বামে ঢোকে। 4-bit = 4° clock-এ 1 word।"],
         ["SIPO", "Serial In Parallel Out — একটি তার দিয়ে ডেটা ঢুকে parallel-এ বের হয়, তার কম লাগে।"],
-        ["7495", "4-bit shift register — DS (serial), MODE, CLK, CLR। Q0..Q3 আউটপুট।"],
+        ["7495", "4-bit shift register — serial input (pin 1), MODE (pin 6), clock (pin 9)। MODE = 0 হলে ডানে শিফট। আউটপুট QA..QD = pin 13..10।"],
         ["ব্যবহার", "Keyboard, UART, LED matrix, RAM cell — যেখানে সিরিয়াল ডেটাকে parallel করা লাগে।"]
       ],
       apparatus: ["SN7495", "SW0 (serial data)", "PULSE0 (clock)", "LED0..3 (Q0..Q3)"],
@@ -529,7 +529,7 @@
           const P = window.SIM.SHIFT4_PINOUT;
           wireNode("SW0", legPin(sr, P.DS));
           wireNode("PULSE0", legPin(sr, P.CLK));
-          wireNode("P_5V", legPin(sr, P.CLR));
+          wireNode("P_GND", legPin(sr, P.MODE));      // MODE = 0 → shift right
           for (let i = 0; i < 4; i++) wireNode("LED" + i, legPin(sr, P["Q" + i]));
           finishSetup();
         }, 80);
@@ -571,8 +571,7 @@
     if (a && b) window.EBAUB.WIRING.addWire(a, b, undefined, true);
   }
   function powerIC(part) {
-    const n = window.SIM.IC_DEFS[part.type].pins;
-    const gndPin = n / 2, vccPin = n;
+    const { vcc: vccPin, gnd: gndPin } = window.SIM.supplyPins(window.SIM.IC_DEFS[part.type]);
     const vcc = findPinForNode("P_5V"), gnd = findPinForNode("P_GND");
     if (vcc) window.EBAUB.WIRING.addWire(legPin(part, vccPin), vcc, "#e74c3c", true);
     if (gnd) window.EBAUB.WIRING.addWire(legPin(part, gndPin), gnd, "#3b3f46", true);

@@ -65,7 +65,7 @@
     const t = clamp(meterVal / 14, 0, 1);       // 0..10 mA scale
     const ang = -52 + t * 104;
     const g = EL("#needleG");
-    if (g) g.setAttribute("transform", `rotate(${ang.toFixed(2)} 100 128)`);
+    if (g) g.setAttribute("transform", `rotate(${ang.toFixed(2)} 100 150)`);
   }
   function paintGaugeTicks() {
     const g = EL("#gaugeTicks");
@@ -74,18 +74,18 @@
     for (let i = 0; i <= 10; i++) {
       const t = i / 10;
       const a = (-52 + t * 104) * Math.PI / 180;
-      const cx = 100, cy = 128, R1 = 78, R2 = 70;
+      const cx = 100, cy = 150, R1 = 108, R2 = 98;
       const x1 = cx + R1 * Math.sin(a), y1 = cy - R1 * Math.cos(a);
       const x2 = cx + R2 * Math.sin(a), y2 = cy - R2 * Math.cos(a);
       s += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke-width="${i % 2 ? 1 : 1.8}"/>`;
-      const R3 = 61;
+      const R3 = 84;
       const xt = cx + R3 * Math.sin(a), yt = cy - R3 * Math.cos(a);
       s += `<text x="${xt.toFixed(1)}" y="${(yt + 3).toFixed(1)}" text-anchor="middle" font-size="${i === 10 ? 9 : 8}" font-weight="${i % 2 ? 400 : 600}">${i % 2 === 0 ? i : ""}</text>`;
       // minor ticks
       if (i < 10) {
         const tm = (i + 0.5) / 10, am = (-52 + tm * 104) * Math.PI / 180;
-        const xm1 = cx + 78 * Math.sin(am), ym1 = cy - 78 * Math.cos(am);
-        const xm2 = cx + 73 * Math.sin(am), ym2 = cy - 73 * Math.cos(am);
+        const xm1 = cx + 108 * Math.sin(am), ym1 = cy - 108 * Math.cos(am);
+        const xm2 = cx + 103 * Math.sin(am), ym2 = cy - 103 * Math.cos(am);
         s += `<line x1="${xm1.toFixed(1)}" y1="${ym1.toFixed(1)}" x2="${xm2.toFixed(1)}" y2="${ym2.toFixed(1)}" stroke-width=".8"/>`;
       }
     }
@@ -99,7 +99,7 @@
       EL("#pbHigh").classList.remove("on");
       EL("#pbLow").classList.remove("on");
       EL("#pbBad").classList.remove("on");
-      if (probeCache.txt !== "8") { EL("#probeDigit").innerHTML = segSVG("8", { h: 30, on: "#ff8f6a", off: "rgba(255,143,106,.06)" }); probeCache = { txt: "8", cls: "" }; }
+      if (probeCache.txt !== "8") { EL("#probeDigit").innerHTML = segSVG("8", { h: 54, on: "#ff8f6a", off: "rgba(255,143,106,.06)" }); probeCache = { txt: "8", cls: "" }; }
       return;
     }
     const rec = window.SIM.netOfNode("PROBE_IN");
@@ -121,7 +121,7 @@
     if (probeCache.txt !== txt) {
       const col = hi ? "#8dffb0" : lo ? "#ff8f6a" : "#f5e19a";
       const off = hi ? "rgba(141,255,176,.07)" : lo ? "rgba(255,143,106,.07)" : "rgba(245,225,154,.07)";
-      EL("#probeDigit").innerHTML = segSVG(txt, { h: 30, on: col, off });
+      EL("#probeDigit").innerHTML = segSVG(txt, { h: 54, on: col, off });
       probeCache.txt = txt;
     }
   }
@@ -152,7 +152,7 @@
   /* ═════════ oscilloscope ═════════ */
   const SCOPE = {
     chA: null, chB: null, tb: 0.02, paused: false,
-    histA: [], histB: [], maxLen: 900, lastT: 0, cv: null, ctx: null, dpr: 1
+    hist: [], maxLen: 900, lastT: 0, cv: null, ctx: null, dpr: 1
   };
 
   function scopeNets() {
@@ -166,7 +166,9 @@
     push("P_5V", "+5V rail");
     push("P_GND", "GND rail");
     push("P_N5", "−5V rail");
-    push("FG_OUT", "Function generator");
+    push("FG_OUT", "Function generator (square)");
+    push("FG_SINE", "Function generator (sine)");
+    push("FG_TRI", "Function generator (triangle)");
     push("PULSE0", "Pulse switch 0");
     push("PULSE1", "Pulse switch 1");
     push("LEVEL0", "Level switch 0");
@@ -206,9 +208,9 @@
     if (!SCOPE.cv) return;
     SCOPE.ctx = SCOPE.cv.getContext("2d");
     fillScopeSelect();
-    EL("#scopeA").addEventListener("change", (e) => { SCOPE.chA = e.target.value || null; });
-    EL("#scopeB").addEventListener("change", (e) => { SCOPE.chB = e.target.value || null; });
-    EL("#scopeTB").addEventListener("change", (e) => { SCOPE.tb = parseFloat(e.target.value); });
+    EL("#scopeA").addEventListener("change", (e) => { SCOPE.chA = e.target.value || null; SCOPE.hist = []; });
+    EL("#scopeB").addEventListener("change", (e) => { SCOPE.chB = e.target.value || null; SCOPE.hist = []; });
+    EL("#scopeTB").addEventListener("change", (e) => { SCOPE.tb = parseFloat(e.target.value); SCOPE.hist = []; });
     EL("#scopePause").addEventListener("click", (e) => {
       SCOPE.paused = !SCOPE.paused;
       e.target.textContent = SCOPE.paused ? "▶ Resume" : "⏸ Pause";
@@ -216,17 +218,38 @@
     window.EBAUB.on("parts", () => setTimeout(fillScopeSelect, 60));
   }
 
+  /* The scope keeps (time, value) samples, so the horizontal axis is real time.
+     Function-generator signals are pure functions of time, so we can sample them
+     as finely as the time base needs (even at 100 kHz); other nets are sampled once per frame. */
+  const FG_WAVE = { FG_SINE: 0, FG_OUT: 1, FG_TRI: 2 };
   function scopeSample(tSec) {
     if (SCOPE.paused) return;
+    const win = SCOPE.tb * 10;
+    const t0 = SCOPE.lastT || tSec - 0.016;
+    const gap = clamp(tSec - t0, 0, 0.1);
+    const fine = (node) => FG_WAVE[node] !== undefined && window.SIM.fgSample && window.SIM.valOf(node) !== null;
+    const fa = SCOPE.chA && fine(SCOPE.chA), fb = SCOPE.chB && fine(SCOPE.chB);
     const a = SCOPE.chA ? window.SIM.valOf(SCOPE.chA) : null;
     const b = SCOPE.chB ? window.SIM.valOf(SCOPE.chB) : null;
-    if (tSec - SCOPE.lastT > 0.016) {
-      SCOPE.lastT = tSec;
-      SCOPE.histA.push(a === null ? null : a);
-      SCOPE.histB.push(b === null ? null : b);
-      if (SCOPE.histA.length > SCOPE.maxLen) SCOPE.histA.splice(0, SCOPE.histA.length - SCOPE.maxLen);
-      if (SCOPE.histB.length > SCOPE.maxLen) SCOPE.histB.splice(0, SCOPE.histB.length - SCOPE.maxLen);
-    }
+    if (fa || fb) {
+      const n = clamp(Math.ceil(gap / (win / 500)), 1, 700);      // ≈ 500 points across the screen
+      for (let k = 1; k <= n; k++) {
+        const t = t0 + (gap * k) / n;
+        SCOPE.hist.push({
+          t,
+          a: fa ? window.SIM.fgSample(t, FG_WAVE[SCOPE.chA]) : a,
+          b: fb ? window.SIM.fgSample(t, FG_WAVE[SCOPE.chB]) : b
+        });
+      }
+    } else if (tSec - SCOPE.lastT > 0.008) {
+      SCOPE.hist.push({ t: tSec, a, b });
+    } else return;
+    SCOPE.lastT = tSec;
+    const keep = Math.max(win * 1.15, 0.3), cut = tSec - keep;
+    let drop = 0;
+    while (drop < SCOPE.hist.length && SCOPE.hist[drop].t < cut) drop++;
+    if (drop) SCOPE.hist.splice(0, drop);
+    if (SCOPE.hist.length > 8000) SCOPE.hist.splice(0, SCOPE.hist.length - 8000);
   }
 
   function drawScope() {
@@ -253,7 +276,10 @@
     ctx.strokeStyle = "rgba(120,160,140,.2)";
     ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
 
-    const drawTrace = (hist, color, yOffset, amplify) => {
+    const now = SCOPE.paused && SCOPE.hist.length ? SCOPE.hist[SCOPE.hist.length - 1].t : performance.now() / 1000;
+    const win = SCOPE.tb * 10;
+    const drawTrace = (key, color, yOffset, amplify) => {
+      const hist = SCOPE.hist;
       if (!hist.length) return;
       ctx.strokeStyle = color;
       ctx.lineWidth = 1.8 * dpr;
@@ -262,25 +288,25 @@
       ctx.beginPath();
       let started = false;
       const n = hist.length;
-      const step = w / Math.max(1, n - 1);
       for (let i = 0; i < n; i++) {
-        const v = hist[i];
+        const v = hist[i][key];
         if (v === null || v === undefined) { started = false; continue; }
         const y = h / 2 + yOffset - (v / 5) * (h / 2.4) * amplify;
-        const x = i * step;
+        const x = ((hist[i].t - (now - win)) / win) * w;
+        if (x < -2) continue;
         if (!started) { ctx.moveTo(x, y); started = true; }
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
       ctx.shadowBlur = 0;
     };
-    drawTrace(SCOPE.histA, "#7dffa6", -18 * dpr, 1);
-    drawTrace(SCOPE.histB, "#ffb45e", 18 * dpr, 1);
+    drawTrace("a", "#7dffa6", -18 * dpr, 1);
+    drawTrace("b", "#ffb45e", 18 * dpr, 1);
 
     // time/div label
     ctx.fillStyle = "rgba(180,200,190,.65)";
     ctx.font = `${10 * dpr}px Inter, sans-serif`;
-    ctx.fillText(`${(SCOPE.tb * 1000).toFixed(0)} ms/div · ${SCOPE.paused ? "PAUSED" : "RUN"}`, 8 * dpr, 12 * dpr);
+    ctx.fillText(`${SCOPE.tb >= 0.1 ? (SCOPE.tb * 1000).toFixed(0) + " ms" : SCOPE.tb >= 0.001 ? (SCOPE.tb * 1000).toFixed(0) + " ms" : (SCOPE.tb * 1e6).toFixed(0) + " µs"}/div · ${SCOPE.paused ? "PAUSED" : "RUN"}`, 8 * dpr, 12 * dpr);
     // legend
     ctx.fillStyle = "#7dffa6"; ctx.fillText("CH A " + (EL("#scopeA").selectedOptions[0] ? EL("#scopeA").selectedOptions[0].text : "—"), 8 * dpr, h - 18 * dpr);
     ctx.fillStyle = "#ffb45e"; ctx.fillText("CH B " + (EL("#scopeB").selectedOptions[0] ? EL("#scopeB").selectedOptions[0].text : "—"), 8 * dpr, h - 5 * dpr);
