@@ -1,5 +1,6 @@
 # EBAUB Virtual Lab — SB-700 Analog/Digital Trainer
 > **Department of Computer Science & Engineering** · EXIM Bank Agricultural University Bangladesh
+> https://maksbloxx.github.io/EBAUB-Virtual-Lab/
 
 ![logo](assets/logo.png)
 
