@@ -95,6 +95,18 @@
   const info = (type) => cache[type] || (cache[type] = build(type));
   const ROLE_NAME = { in: "input", out: "output", vcc: "+5 V", gnd: "ground", en: "enable / control", nc: "not connected" };
   window.EBAUB.pinInfo = info;
+  /* hover label: "Input 1A" / "Output 1Y" / "Power (VCC)" / "Ground (GND)" + a small second line */
+  const ROLE_WORD = { in: "Input", out: "Output", en: "Enable", vcc: "Power", gnd: "Ground", nc: "Not connected" };
+  window.EBAUB.pinTipInfo = (type, n) => {
+    const pi = info(type); const p = pi && pi[n - 1];
+    if (!p) return { text: "pin " + n, sub: "", role: "in" };
+    let text;
+    if (p.role === "vcc") text = "Power (VCC)";
+    else if (p.role === "gnd") text = "Ground (GND)";
+    else if (p.role === "nc") text = "Not connected";
+    else text = ROLE_WORD[p.role] + " " + p.name;
+    return { text, sub: `pin ${n} · ${p.text}`, role: p.role };
+  };
   window.EBAUB.pinTitle = (type, n) => {
     const pi = info(type); const p = pi && pi[n - 1];
     return p ? `pin ${n} · ${p.name} — ${p.text}` : "pin " + n;

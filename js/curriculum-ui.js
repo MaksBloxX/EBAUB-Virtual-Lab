@@ -16,36 +16,57 @@
   /* ─────────── persistence ─────────── */
   function loadProg() {
     try {
-      const raw = localStorage.getItem("ebaubCurriculum");
+      const raw = localStorage.getItem("ebaubCurriculum2");
       if (raw) return JSON.parse(raw);
     } catch (e) { /* ignore */ }
     return { done: {}, checks: {} };
   }
   let PROG = loadProg();
   function saveProg() {
-    try { localStorage.setItem("ebaubCurriculum", JSON.stringify(PROG)); } catch (e) { /* ignore */ }
+    try { localStorage.setItem("ebaubCurriculum2", JSON.stringify(PROG)); } catch (e) { /* ignore */ }
+    emit("change");          // refreshes the "labs done" counter
   }
 
   /* ─────────── lab list rendering ─────────── */
   function labOf(no) { return C().CURRICULUM.find((x) => x.no === no); }
 
+  function pickLab(no) {
+    activeNo = no;
+    view = "learn";
+    renderAll();
+    blip(660, 30, 0.03);
+  }
   function renderList() {
     const list = EL("#currList");
     if (!list) return;
+    let lastGroup = "";
     list.innerHTML = C().CURRICULUM.map((lab) => {
       const done = !!PROG.done[lab.no];
-      return `<button class="exp-card ${lab.no === activeNo ? "active" : ""}" data-no="${lab.no}">
+      let head = "";
+      if (lab.group && lab.group !== lastGroup) { lastGroup = lab.group; head = `<div class="exp-group">${lab.group}</div>`; }
+      return head + `<button class="exp-card ${lab.no === activeNo ? "active" : ""}" data-no="${lab.no}">
         <span class="no">${String(lab.no).padStart(2, "0")}</span>
         <span class="nm">${lab.title}<small>${lab.bn}</small></span>
         ${done ? '<span class="done">✓</span>' : ""}
       </button>`;
     }).join("");
-    ELS(".exp-card", list).forEach((b) => b.addEventListener("click", () => {
-      activeNo = +b.dataset.no;
-      view = "learn";
-      renderAll();
-      blip(660, 30, 0.03);
-    }));
+    ELS(".exp-card", list).forEach((b) => b.addEventListener("click", () => pickLab(+b.dataset.no)));
+
+    /* compact picker (side panel): ◀ [grouped select] ▶ */
+    const pick = EL("#currPick");
+    if (pick) {
+      const labs = C().CURRICULUM;
+      const groups = [];
+      labs.forEach((l) => { let g = groups.find((x) => x.name === l.group); if (!g) groups.push(g = { name: l.group || "Experiments", items: [] }); g.items.push(l); });
+      pick.innerHTML = `<button class="pk-btn" id="pkPrev" title="আগের ল্যাব" aria-label="Previous lab">◀</button>
+        <select id="pkSel" aria-label="Choose experiment">${groups.map((g) => `<optgroup label="${g.name}">${g.items.map((l) => `<option value="${l.no}" ${l.no === activeNo ? "selected" : ""}>${String(l.no).padStart(2, "0")} · ${l.title}${PROG.done[l.no] ? "  ✓" : ""}</option>`).join("")}</optgroup>`).join("")}</select>
+        <button class="pk-btn" id="pkNext" title="পরের ল্যাব" aria-label="Next lab">▶</button>
+        <span class="pk-count" title="শেষ করা ল্যাব">${Object.keys(PROG.done).filter((k) => PROG.done[k]).length}/${labs.length}</span>`;
+      EL("#pkSel").addEventListener("change", (e) => pickLab(+e.target.value));
+      const step = (d) => { const i = labs.findIndex((l) => l.no === activeNo); const n = labs[clamp(i + d, 0, labs.length - 1)]; if (n && n.no !== activeNo) pickLab(n.no); };
+      EL("#pkPrev").addEventListener("click", () => step(-1));
+      EL("#pkNext").addEventListener("click", () => step(1));
+    }
   }
 
   /* ─────────── lab detail ─────────── */
@@ -130,7 +151,7 @@
             <ul class="app-list">${lab.apparatus.map((a) => `<li>${a}</li>`).join("")}</ul>
           </div>
         </div>
-        ${lab.no === 5 ? `<div id="kmapHost"></div>` : ""}
+        ${lab.kmap ? `<div id="kmapHost"></div>` : ""}
         <div class="card learn-next">
           <h4>➡️ প্রস্তুত তো?</h4>
           <p>সার্কিট নিজে বানাও বা Auto-setup চাপো — সিমুলেটর IC বসিয়ে তার লাগিয়ে দেবে।</p>
@@ -193,7 +214,7 @@
         <img src="assets/logo.png" alt="" class="curr-logo">
         <div>
           <span class="curr-dept">EBAUB · Dept. of CSE — Digital Logic Lab</span>
-          <span class="curr-sess">Curriculum v2.0 · 11 experiments · learn + build</span>
+          <span class="curr-sess">Curriculum v2.1 · ${C().CURRICULUM.length} experiments · learn + build</span>
         </div>
         <button class="btn ghost sm sandbox-tog ${view === "sandbox" ? "on" : ""}" id="btnSandbox" title="Learn বন্ধ — নিজের সার্কিট বানাও">
           ${view === "sandbox" ? "← Curriculum-এ ফেরো" : "🛠 Custom design"}
@@ -220,13 +241,15 @@
       EL("#startBuild") && EL("#startBuild").addEventListener("click", () => { toBuild(); setTimeout(autoSetup, 120); });
       EL("#startBuild2") && EL("#startBuild2").addEventListener("click", toBuild);
       EL("#gotLearn") && EL("#gotLearn").addEventListener("click", toBuild);
-      if (lab.no === 5) renderKMap(lab);
+      if (lab.kmap) renderKMap(lab);
     } else {
       ELS(".backlearn", main).forEach((b) => b.addEventListener("click", () => { view = "learn"; renderAll(); }));
       const bs = EL("#btnSetup");
       if (bs) bs.addEventListener("click", autoSetup);
       const bt = EL("#btnTest");
       if (bt) bt.addEventListener("click", runTest);
+      ELS("table.tt tbody tr[data-row]", main).forEach((tr) => tr.addEventListener("click", () => setRow(+tr.dataset.row)));
+      paintLive();
       const bc = EL("#btnClear");
       if (bc) bc.addEventListener("click", () => { C().clearBoard(); toast("বোর্ড খালি করা হলো", "", 1600); });
       ELS("input[data-manual]", main).forEach((cb) => {
@@ -263,9 +286,9 @@
     });
     return `
       <div class="card">
-        <h4>Truth Table <span style="float:right;font-weight:600;letter-spacing:.04em;color:#7f9a89">Run test দিয়ে মিলাও</span></h4>
+        <h4>Truth Table <span style="float:right;font-weight:600;letter-spacing:.04em;color:#7f9a89">সারিতে ক্লিক = switch সেট</span></h4>
         <table class="tt"><thead><tr>${inCols}<th></th>${outCols}<th>✓</th></tr></thead><tbody>${rows}</tbody></table>
-        <div class="ttlive"><span>Expected in <b>dim</b> · actual auto fills</span><span id="ttScore">0 / ${t.rows.length}</span></div>
+        <div class="ttlive"><span>নীল সারি = এখনকার switch · আউটপুট LED-এর সাথে মিলবে</span><span id="ttScore">0 / ${t.rows.length}</span></div>
       </div>`;
   }
 
@@ -368,7 +391,7 @@
       t.inputs.forEach((inp, i) => { if (inp.kind === "data") C().setData(inp.i, row[i]); });
       C().settleSim();
       const actual = t.outputs.map((o) => {
-        const v = window.SIM.logicAt(o.node);
+        const v = window.SIM.logicAt((lab._outNodes && lab._outNodes[t.outputs.indexOf(o)]) || o.node);
         return v === 1 ? 1 : v === 0 ? 0 : "X";
       });
       const expected = row.slice(t.inputs.length);
@@ -390,6 +413,37 @@
       toast(`মিলেছে ${passCount}/${t.rows.length} — তার/IC সংযোগ আবার দেখো 🔎`, "warn", 3200);
       blip(240, 140, 0.05);
     }
+  }
+
+  /* ── live truth table: the row that matches the switches is highlighted and shows the real outputs ── */
+  function outNode(lab, oi) { return (lab._outNodes && lab._outNodes[oi]) || lab.table.outputs[oi].node; }
+  function paintLive() {
+    const lab = labOf(activeNo);
+    if (!lab || !lab.table || view !== "build") return;
+    const t = lab.table, main = EL("#currMain");
+    if (!main) return;
+    const bits = t.inputs.map((inp) => (inp.kind === "data" ? state.data[inp.i] : 0));
+    const ri = t.rows.findIndex((row) => bits.every((b, i) => row[i] === b));
+    ELS("tr.live", main).forEach((tr) => tr.classList.remove("live"));
+    if (ri < 0) return;
+    const tr = main.querySelector(`tr[data-row="${ri}"]`);
+    if (tr) tr.classList.add("live");
+    t.outputs.forEach((_, oi) => {
+      const td = main.querySelector(`td.exp-out[data-row="${ri}"][data-o="${oi}"]`);
+      if (!td || (lab._last && lab._last.results[ri])) return;
+      const v = state.power ? window.SIM.logicAt(outNode(lab, oi)) : null;
+      td.textContent = v === 1 ? "1" : v === 0 ? "0" : "–";
+      td.className = "exp-out liveval" + (v === 1 ? " lit1" : "");
+    });
+  }
+  function setRow(ri) {
+    const lab = labOf(activeNo);
+    if (!lab || !lab.table) return;
+    if (!state.power) EL("#pwrSwitch").click();
+    const t = lab.table;
+    t.inputs.forEach((inp, i) => { if (inp.kind === "data") window.EBAUB.setData(inp.i, t.rows[ri][i], true); });
+    C().settleSim();
+    paintLive();
   }
 
   function paintResults(lab) {
@@ -427,6 +481,7 @@
     if (!tab) return;
     if (!EL("#currList")) {
       tab.innerHTML = `
+        <div class="exp-pick" id="currPick"></div>
         <div class="exp-list" id="currList"></div>
         <div class="exp-main" id="currMain"></div>`;
     }
@@ -439,7 +494,9 @@
   function init() {
     renderAll();
     window.EBAUB.CURR_UI = { renderAll, autoSetup, runTest, get activeNo() { return activeNo; }, setActive(n) { activeNo = n; view = "learn"; renderAll(); }, setView(v) { view = v; renderAll(); }, PROG };
-    on("parts", () => { /* lazy: only re-render table live */});
+    let lt = 0;
+    on("change", () => { clearTimeout(lt); lt = setTimeout(paintLive, 30); });
+    on("simTick", (() => { let n = 0; return () => { if (++n % 8 === 0) paintLive(); }; })());
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

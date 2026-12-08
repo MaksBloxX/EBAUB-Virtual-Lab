@@ -39,15 +39,15 @@
   const WAVE_GLYPH = ["∿", "⊓", "⋀", "◿"];
 
   /* ───────────── wire palette ───────────── */
-  const WIRE_COLORS = [
+  const WIRE_COLORS = [            // keys 1–8, same order as the palette on the board
     { n: "Red",    v: "#e74c3c" },
     { n: "Black",  v: "#3b3f46" },
-    { n: "Yellow", v: "#f1c40f" },
+    { n: "Blue",   v: "#2f9be6" },
+    { n: "Purple", v: "#9b59b6" },
     { n: "Green",  v: "#2ecc71" },
-    { n: "Blue",   v: "#4a90e2" },
-    { n: "White",  v: "#ecf0f1" },
+    { n: "Yellow", v: "#f1c40f" },
     { n: "Orange", v: "#e67e22" },
-    { n: "Purple", v: "#9b59b6" }
+    { n: "White",  v: "#ecf0f1" }
   ];
 
   /* ───────────── 7-segment ───────────── */

@@ -10,6 +10,7 @@
 
   /* ═════════════ 1. IC catalogue ═════════════ */
   const IC_DEFS = {
+    "dipsw": { name: "DIP-4", desc: "4-switch DIP switch (ON joins pin n to pin 9−n)", bn: "ডিপ সুইচ", pins: 8, kind: "dipsw" },
     "7400": { name: "SN7400", desc: "Quad 2-input NAND", bn: "৪টি NAND গেট", pins: 14, kind: "gates" },
     "7408": { name: "SN7408", desc: "Quad 2-input AND", bn: "৪টি AND গেট", pins: 14, kind: "gates" },
     "7432": { name: "SN7432", desc: "Quad 2-input OR", bn: "৪টি OR গেট", pins: 14, kind: "gates" },
@@ -50,13 +51,15 @@
   const supplyPins = (def) => ({ vcc: def.vcc || def.pins, gnd: def.gnd || def.pins / 2 });
   /* Discrete parts that can be placed on the breadboard */
   const PART_DEFS = {
-    "sw":    { name: "SWITCH",  desc: "SPST toggle — click to flip", bn: "সুইচ", pins: 3, cols: 3, kind: "disc", base: 1 },
-    "led":   { name: "LED",     desc: "Red LED + built-in 330Ω", bn: "লেড", pins: 2, cols: 2, kind: "disc", dx: -8 },
-    "res":   { name: "330Ω",    desc: "Resistor", bn: "রেজিস্টর", pins: 2, cols: 4, kind: "disc" },
-    "vcc":   { name: "+5V",     desc: "VCC rail stub", bn: "+৫V", pins: 1, cols: 1, kind: "disc", base: 1 },
-    "gnd":   { name: "GND",     desc: "Ground stub", bn: "গ্রাউন্ড", pins: 1, cols: 1, kind: "disc" },
-    "seg7":  { name: "7-SEG",   desc: "7-segment display (a…g + dp)", bn: "সেভেন সেগমেন্ট", pins: 8, cols: 8, kind: "seg7" },
-    "dipsw": { name: "DIP-4",   desc: "4-bit DIP switch", bn: "ডিপ সুইচ", pins: 4, cols: 4, kind: "disc" }
+    /* kind "disc" = small two/three-leg parts that can sit in any row; pinCols = column offset of each leg */
+    "led":   { name: "LED",       desc: "Red LED (330 Ω built in)",    bn: "লাল LED",   pins: 2, cols: 2, kind: "disc", color: "red",    pinCols: [0, 1], pinNames: ["Cathode (−)", "Anode (+)"] },
+    "ledg":  { name: "LED",       desc: "Green LED (330 Ω built in)",  bn: "সবুজ LED",  pins: 2, cols: 2, kind: "disc", color: "green",  pinCols: [0, 1], pinNames: ["Cathode (−)", "Anode (+)"] },
+    "ledy":  { name: "LED",       desc: "Yellow LED (330 Ω built in)", bn: "হলুদ LED",  pins: 2, cols: 2, kind: "disc", color: "yellow", pinCols: [0, 1], pinNames: ["Cathode (−)", "Anode (+)"] },
+    "res":   { name: "330Ω",      desc: "Resistor",                    bn: "রেজিস্টর",  pins: 2, cols: 4, kind: "disc", pinCols: [0, 3], pinNames: ["Terminal 1", "Terminal 2"] },
+    "sw":    { name: "SLIDE SW",  desc: "SPDT slide switch",           bn: "স্লাইড সুইচ", pins: 3, cols: 3, kind: "disc", pinCols: [0, 1, 2], pinNames: ["Terminal A (switch up)", "Common", "Terminal B (switch down)"] },
+    "vcc":   { name: "+5V",       desc: "+5 V stub",                   bn: "+৫V",       pins: 1, cols: 1, kind: "disc", pinCols: [0], pinNames: ["+5 V"] },
+    "gnd":   { name: "GND",       desc: "Ground stub",                 bn: "গ্রাউন্ড",   pins: 1, cols: 1, kind: "disc", pinCols: [0], pinNames: ["Ground"] },
+    "seg7":  { name: "7-SEG",     desc: "7-segment display (a…g, dp)", bn: "সেভেন সেগমেন্ট", pins: 8, cols: 8, kind: "seg7", pinCols: [0, 1, 2, 3, 4, 5, 6, 7], pinNames: ["a", "b", "c", "d", "e", "f", "g", "dp"] }
   };
 
   // New pinouts (16-pin DIP unless noted)
@@ -159,6 +162,13 @@
       const pa = window.EBAUB.PIN.byId.get(w.a), pb = window.EBAUB.PIN.byId.get(w.b);
       if (pa && pb) UF.union(pa.node, pb.node);
     }
+    /* parts that join nets: a resistor passes the logic level, a slide switch joins COMMON to one side, a DIP switch joins pin n to pin 9−n when ON */
+    for (const part of state.parts) {
+      if (!part) continue;
+      if (part.type === "res") UF.union(legNode(part, 1), legNode(part, 2));
+      else if (part.type === "sw") UF.union(legNode(part, 2), legNode(part, part.st.on ? 1 : 3));
+      else if (part.type === "dipsw") for (let i = 1; i <= 4; i++) if (part.st.sw[i - 1]) UF.union(legNode(part, i), legNode(part, 9 - i));
+    }
     const nets = new Map();
     for (const node of window.EBAUB.PIN.byNode.keys()) {
       const root = UF.find(node);
@@ -218,64 +228,65 @@
     if (u < 0 || u >= window.EBAUB.BB.units || c < 0 || c >= COLS()) return null;
     return window.EBAUB.holeXY(u, c, half, row);
   }
-  function icPins(part) {
+  const isSmall = (def) => def && (def.kind === "disc" || def.kind === "seg7");
+  const partCols = (def) => (isSmall(def) ? (def.cols || def.pins) : def.pins / 2);
+  /* where does pin `pn` of a part sit?  ICs: pin 1 bottom-left, counter-clockwise, notch on the left (like a real DIP) */
+  function pinCell(part, pn) {
     const def = IC_DEFS[part.type] || PART_DEFS[part.type];
-    if (!def) return 14;
-    return def.kind === "disc" ? (def.cols || def.pins) * 2 : def.pins;   // callers use pins / 2 = columns
-  }
-  function legNode(part, pinNo) {
-    const def = IC_DEFS[part.type] || PART_DEFS[part.type];
-    if (def && def.kind === "disc") return holeNode(part.u, part.c + pinNo - 1, 0);
-    if (def && def.kind === "seg7") {
-      // a b c d e f g dp on row 4 of the upper half (single row)
-      return holeNode(part.u, part.c + pinNo - 1, 0);
+    if (isSmall(def)) {
+      const half = part.half || 0, row = part.row !== undefined ? part.row : (half ? 0 : 4);
+      return { col: part.c + (def.pinCols ? def.pinCols[pn - 1] : pn - 1), half, row };
     }
-    const n = def ? def.pins : 14;
-    const half = n / 2;
-    if (pinNo <= half) return holeNode(part.u, part.c + pinNo - 1, 0);
-    return holeNode(part.u, part.c + (half - 1) - (pinNo - half - 1), 1);
+    const n = def ? def.pins : 14, h = n / 2;
+    if (pn <= h) return { col: part.c + pn - 1, half: 1, row: 0 };
+    return { col: part.c + (n - pn), half: 0, row: part.topRow === undefined ? 4 : part.topRow };
   }
-
-  /* ═════════════ 6. parts ═════════════ */
-  function isFree(u, c, topRow, width) {
-    const w = (width || 7) - 1;
+  function legNode(part, pinNo) { const c = pinCell(part, pinNo); return holeNode(part.u, c.col, c.half); }
+  function legPos(part, pinNo) { const c = pinCell(part, pinNo); return holePos(part.u, c.col, c.half, c.row); }
+  /* every hole a part would occupy → used so two parts never share a hole */
+  function cellsOf(part) {
+    const def = IC_DEFS[part.type] || PART_DEFS[part.type];
+    const out = [];
+    for (let pn = 1; pn <= (def ? def.pins : 14); pn++) { const c = pinCell(part, pn); out.push(`${part.u}|${c.col}|${c.half}|${c.row}`); }
+    return out;
+  }
+  function canPlace(type, u, c, opts, ignoreId) {
+    const def = IC_DEFS[type] || PART_DEFS[type];
+    if (!def) return false;
+    opts = opts || {};
+    const cols = partCols(def);
+    if (c < 0 || c + cols > COLS()) return false;
+    const cand = { type, u, c, topRow: 4, half: opts.half || 0, row: opts.row };
+    const mine = new Set(cellsOf(cand));
     for (const p of state.parts) {
+      if (!p || p.id === ignoreId) continue;
       if (p.u !== u) continue;
-      if (p.topRow !== topRow) continue;
-      const pw = icPins(p) / 2 - 1;
-      if (c + w >= p.c && p.c + pw >= c) return false;
+      for (const k of cellsOf(p)) if (mine.has(k)) return false;
     }
     return true;
   }
+  const isFree = (u, c, topRow, width) => true;   // legacy name — use canPlace
 
-  function placePart(type, u, c, topRow) {
+  /* ═════════════ 6. parts ═════════════ */
+  function placePart(type, u, c, topRow, opts) {
+    opts = opts || {};
     const def = IC_DEFS[type] || PART_DEFS[type];
     if (!def) return false;
-    if (PART_DEFS[type]) {
-      const cols = def.cols || def.pins;
-      c = clamp(c, 0, COLS() - cols);
-      if (!isFree(u, c, 4, cols)) { toast("এই জায়গায় আগে থেকেই কিছু আছে — খালি জায়গায় বসাও", "warn"); return false; }
-      const part = { id: uid("dp"), type, u, c, topRow: 4, st: { on: 0, reg: 0, cnt: 0, prevEdge: "X" } };
-      state.parts.push(part);
-      renderParts();
-      window.EBAUB.relayoutPins && window.EBAUB.relayoutPins();
-      emit("parts"); emit("change");
-      toast(def.name + " বসানো হলো — " + (def.bn || ""), "good");
-      return true;
+    const cols = partCols(def);
+    c = clamp(c, 0, COLS() - cols);
+    if (!canPlace(type, u, c, opts)) {
+      if (!opts.quiet) toast("ওখানে আগে থেকেই কিছু আছে — খালি জায়গায় বসাও", "warn");
+      return false;
     }
-    const wPins = def.pins / 2;             // columns occupied
-    c = clamp(c, 0, COLS() - wPins);
-    if (!isFree(u, c, topRow, wPins)) { toast("এই জায়গায় আগে থেকেই একটা IC আছে — খালি জায়গায় বসাও", "warn"); return false; }
-    const part = {
-      id: uid("ic"), type, u, c, topRow,
-      st: { q: [0, 0], prevClk: ["X", "X"], reg: 0, cnt: 0, prevEdge: "X", ff: [0, 0, 0, 0] }
-    };
+    const small = isSmall(def);
+    const part = { id: uid(small ? "dp" : "ic"), type, u, c, topRow: 4, st: { on: 0, q: [0, 0], prevClk: ["X", "X"], reg: 0, cnt: 0, prevEdge: "X", ff: [0, 0, 0, 0], sw: [0, 0, 0, 0] } };
+    if (small) { part.half = opts.half || 0; part.row = opts.row !== undefined ? opts.row : (part.half ? 0 : 4); }
     state.parts.push(part);
     renderParts();
     window.EBAUB.relayoutPins && window.EBAUB.relayoutPins();
     emit("parts"); emit("change");
-    toast(def.name + " বসানো হলো — " + def.desc, "good");
-    return true;
+    if (!opts.quiet) toast(def.name + " বসানো হলো", "good", 1400);
+    return part;
   }
 
   function removePart(id) {
@@ -331,11 +342,11 @@
     layer.innerHTML = "";
     for (const part of state.parts.slice()) {
       if (!part) continue;
-      if (PART_DEFS[part.type]) { renderDiscrete(part, layer); continue; }
+      if (PART_DEFS[part.type] || (IC_DEFS[part.type] && IC_DEFS[part.type].kind === "dipsw")) { window.EBAUB.renderDiscrete(part, layer); continue; }
       const def = IC_DEFS[part.type];
       const nPins = def.pins, half = nPins / 2;
-      const topP = holePos(part.u, part.c, 0, part.topRow);
-      const botP = holePos(part.u, part.c + half - 1, 1, 0);
+      const topP = legPos(part, nPins);            // pin N = top-left
+      const botP = legPos(part, half);             // pin N/2 = bottom-right
       if (!topP || !botP) continue;
       const x0 = topP.x, x1 = botP.x;
       const yT = topP.y, yB = botP.y;
@@ -352,12 +363,12 @@
       const sup = supplyPins(def);
       const gid = "icg" + part.id;
       let g = `<svg width="${bw + 10}" height="${D + 12}" viewBox="${bx0 - 5} -6 ${bw + 10} ${D + 12}" style="position:absolute;left:${bx0 - 5}px;top:-6px;overflow:visible;pointer-events:none;filter:drop-shadow(0 3px 2.5px rgba(0,0,0,.5))">`;
-      g += `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b3e46"/><stop offset=".18" stop-color="#25272c"/><stop offset=".7" stop-color="#15161a"/><stop offset="1" stop-color="#0d0e10"/></linearGradient>
+      g += `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a4c50"/><stop offset=".2" stop-color="#383a3d"/><stop offset=".75" stop-color="#2c2d30"/><stop offset="1" stop-color="#232427"/></linearGradient>
         <linearGradient id="${gid}L" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8c9199"/><stop offset=".45" stop-color="#eceef2"/><stop offset="1" stop-color="#9ba0a9"/></linearGradient></defs>`;
       // leads (behind the body)
       for (let pn = 1; pn <= nPins; pn++) {
-        const topSide = pn <= half;
-        const cIdx = topSide ? pn - 1 : (half - 1) - (pn - half - 1);
+        const topSide = pn > half;
+        const cIdx = topSide ? nPins - pn : pn - 1;
         const lx = cIdx * P;
         const yEdge = topSide ? by0 : by0 + bodyH, yTip = topSide ? 0 : D;
         const dir = topSide ? -1 : 1;
@@ -367,15 +378,14 @@
       g += `<rect x="${bx0}" y="${by0}" width="${bw}" height="${bodyH}" rx="2.4" fill="url(#${gid})" stroke="#575a63" stroke-width=".6"/>`;
       g += `<rect x="${bx0 + .7}" y="${by0 + .7}" width="${bw - 1.4}" height="${bodyH * .42}" rx="1.8" fill="rgba(255,255,255,.055)"/>`;
       g += `<path d="M${bx0} ${D / 2 - 3.6} a3.6 3.6 0 0 1 0 7.2" fill="#060708" stroke="#4a4d55" stroke-width=".6"/>`;
-      g += `<circle cx="${bx0 + 5.6}" cy="${by0 + 11}" r="1.6" fill="#0a0a0c" stroke="#3c3f46" stroke-width=".5"/>`;
+      g += `<circle cx="${bx0 + 4.4}" cy="${by0 + bodyH - 5}" r="1.5" fill="#d9dadc" opacity=".85"/>`;
       // markings
       const mx = bx0 + bw / 2 + 1.5;
-      g += `<text x="${mx}" y="${D / 2 + 0.6}" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,Consolas,monospace" font-weight="700" font-size="${clamp(P * 0.72, 6.5, 8)}" fill="#c9c6ba" letter-spacing=".4">${def.name}</text>`;
-      g += `<text x="${mx}" y="${D / 2 + 6.6}" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="600" font-size="${clamp(P * 0.4, 3.6, 4.6)}" fill="#8b887d" letter-spacing=".25">${(def.desc || "").replace(/\s*\(.*\)/, "").toUpperCase()}</text>`;
+      g += `<text x="${mx}" y="${D / 2 + 2.4}" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,Consolas,monospace" font-weight="700" font-size="${clamp(P * 0.78, 7, 8.6)}" fill="#f2f2f2" letter-spacing=".4">${def.name}</text>`;
       // pin numbers (VCC red, GND blue-grey)
       for (let pn = 1; pn <= nPins; pn++) {
-        const topSide = pn <= half;
-        const cIdx = topSide ? pn - 1 : (half - 1) - (pn - half - 1);
+        const topSide = pn > half;
+        const cIdx = topSide ? nPins - pn : pn - 1;
         const nx = cIdx * P, ny = topSide ? by0 + 5.4 : by0 + bodyH - 2.6;
         const col = pn === sup.vcc ? "#ff8a7e" : pn === sup.gnd ? "#a9c1d9" : "#8d909a";
         g += `<text x="${nx}" y="${ny}" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-weight="700" font-size="4.3" fill="${col}">${pn}</text>`;
@@ -398,17 +408,14 @@
 
       /* ── pin hit-spots over the holes ── */
       for (let pn = 1; pn <= nPins; pn++) {
-        const topSide = pn <= half;
-        const cIdx = part.c + (topSide ? pn - 1 : (half - 1) - (pn - half - 1));
-        const pos = holePos(part.u, cIdx, topSide ? 0 : 1, topSide ? part.topRow : 0);
+        const pos = legPos(part, pn);
         if (!pos) continue;
         const pin = document.createElement("i");
         pin.className = "pin icleg";
         pin.style.cssText = `position:absolute;left:${pos.x}px;top:${pos.y}px;width:7.5px;height:7.5px;transform:translate(-50%,-50%);pointer-events:auto;z-index:31;border-radius:50%`;
-        pin.title = window.EBAUB.pinTitle ? window.EBAUB.pinTitle(part.type, pn) : `${def.name} · pin ${pn}`;
         const id = "leg" + part.id + "_" + pn;
         pin.dataset.pinId = id;
-        const rec = { id, el: pin, node: legNode(part, pn), label: "p" + pn, x: pos.x, y: pos.y, partId: part.id, fixed: true };
+        const rec = { id, el: pin, node: legNode(part, pn), label: "p" + pn, x: pos.x, y: pos.y, partId: part.id, fixed: true, tip: window.EBAUB.pinTipInfo ? window.EBAUB.pinTipInfo(part.type, pn) : null };
         window.EBAUB.PIN.byId.set(id, rec);
         if (!window.EBAUB.PIN.byNode.has(rec.node)) window.EBAUB.PIN.byNode.set(rec.node, []);
         window.EBAUB.PIN.byNode.get(rec.node).push(id);
@@ -468,125 +475,6 @@
     if (window.SCHEM) window.SCHEM.render();
   }
   /* ── discrete component rendering ── */
-  function discPin(part, i) {
-    const pos = holePos(part.u, part.c + i, 0, 4);
-    if (!pos) return null;
-    return pos;
-  }
-  function renderDiscrete(part, layer) {
-    const def = PART_DEFS[part.type];
-    const n = def.pins;
-    const p0 = discPin(part, 0), pN = discPin(part, Math.max(0, (def.cols || n) - 1));
-    if (!p0) return;
-    const pitch = pN ? (pN.x - p0.x) / Math.max(1, (def.cols || n) - 1) : 10;
-    const W = (def.cols || n) * pitch;
-
-    const wrap = document.createElement("div");
-    wrap.style.cssText = `position:absolute;left:${p0.x}px;top:${p0.y}px;width:${W}px;height:1px;pointer-events:none;z-index:30`;
-
-    let body = document.createElement("div");
-    let legs = [];
-
-    if (part.type === "sw" || part.type === "dipsw") {
-      const h = part.type === "dipsw" ? 26 : 24;
-      body.style.cssText = `position:absolute;left:-8px;top:${-h - 10}px;width:${W + 8}px;height:${h}px;pointer-events:auto;cursor:pointer;border-radius:4px;
-        background:linear-gradient(180deg,#2c2d33,#101114);border:1px solid #45474f;box-shadow:0 4px 10px #000b, inset 0 1px 0 #4b4d55;`;
-      const lever = document.createElement("div");
-      lever.style.cssText = `position:absolute;left:50%;top:50%;width:14px;height:${h - 8}px;transform:translate(-50%,-50%) rotate(${part.st.on ? "-22deg" : "22deg"});transform-origin:50% 60%;
-        background:linear-gradient(90deg,#8b877b,#f4f0e2 45%,#a8a294);border-radius:4px;box-shadow:0 2px 4px #000b;pointer-events:none;`;
-      body.appendChild(lever);
-      body.addEventListener("pointerdown", (e) => e.stopPropagation());
-      body.addEventListener("click", (e) => {
-        e.stopPropagation();
-        part.st.on = part.st.on ? 0 : 1;
-        renderParts(); emit("change");
-        blip(part.st.on ? 760 : 420, 40, 0.03);
-      });
-      body.title = "Switch — click to flip";
-    } else if (part.type === "led") {
-      body.style.cssText = `position:absolute;left:${-pitch * 0.2}px;top:-26px;width:${pitch * 1.4}px;height:22px;pointer-events:none;`;
-      body.innerHTML = `<div class="disc-led" style="position:absolute;inset:0;border-radius:50% 50% 45% 45%;background:radial-gradient(circle at 36% 28%, #ff8f84, #cf3226 50%, #5c0f08 88%);box-shadow:0 0 0 1px #1a0705, 0 2px 4px #000a;"></div>`;
-    } else if (part.type === "res") {
-      body.style.cssText = `position:absolute;left:0;top:-18px;width:${W}px;height:12px;pointer-events:none;display:flex;align-items:center;justify-content:center;`;
-      body.innerHTML = `<div style="width:${W * 0.42}px;height:9px;border-radius:5px;background:linear-gradient(180deg,#e6d9a8,#c8a94e 40%,#8a6b1c);box-shadow:0 1px 3px #000a;border:1px solid #00000055;position:relative">
-        <i style="position:absolute;left:14%;top:0;bottom:0;width:2.4px;background:#7a2c12"></i>
-        <i style="position:absolute;left:32%;top:0;bottom:0;width:2.4px;background:#101114"></i>
-        <i style="position:absolute;left:50%;top:0;bottom:0;width:2.4px;background:#e74c3c"></i>
-        <i style="position:absolute;left:68%;top:0;bottom:0;width:2.4px;background:#c9a63a"></i></div>`;
-    } else if (part.type === "vcc" || part.type === "gnd") {
-      body.style.cssText = `position:absolute;left:-7px;top:-30px;width:22px;height:22px;pointer-events:none;display:grid;place-items:center;
-        font:800 9px/1 Inter,sans-serif;color:${part.type === "vcc" ? "#ff8f84" : "#9aa6b5"};background:#0c0d10;border:1px solid #3a3b41;border-radius:4px;`;
-      body.textContent = part.type === "vcc" ? "+5" : "⏚";
-    } else if (part.type === "seg7") {
-      body.style.cssText = `position:absolute;left:-6px;top:-48px;width:${W + 6}px;height:40px;pointer-events:auto;cursor:pointer;
-        background:linear-gradient(180deg,#1a1b1f,#0a0b0d);border:1px solid #3a3b41;border-radius:4px;box-shadow:0 4px 10px #000b;display:grid;place-items:center;`;
-      const segVal = part.st.segDisplay || "8";
-      body.innerHTML = `<span style="font:800 22px/1 'JetBrains Mono',monospace;color:#ff6a55;text-shadow:0 0 8px rgba(255,80,60,.6)">${segVal}</span>`;
-    }
-    if (body) wrap.appendChild(body);
-    layer.appendChild(wrap);
-
-    /* legs/pins */
-    for (let i = 0; i < (def.cols || n); i++) {
-      const pos = holePos(part.u, part.c + i, 0, 4);
-      if (!pos) continue;
-      const leg = document.createElement("div");
-      leg.style.cssText = `position:absolute;left:${pos.x - 1.5}px;top:${pos.y}px;width:3px;height:16px;background:linear-gradient(90deg,#6a6d75,#d9dce2,#6a6d75);pointer-events:none;z-index:29;`;
-      leg.style.top = (pos.y - 16) + "px";
-      layer.appendChild(leg);
-    }
-    for (let i = 0; i < (def.cols || n); i++) {
-      const pos = holePos(part.u, part.c + i, 0, 4);
-      if (!pos) continue;
-      const pin = document.createElement("i");
-      pin.className = "pin icleg";
-      pin.style.cssText = `position:absolute;left:${pos.x}px;top:${pos.y}px;width:8px;height:8px;transform:translate(-50%,-50%);pointer-events:auto;z-index:31;
-        background:radial-gradient(circle at 36% 30%,#fff7d6,#e2c05e 40%,#8a6a1c 75%,#3c2c06);border-radius:50%;box-shadow:0 0 0 1px #0009;`;
-      const id = "leg" + part.id + "_" + (i + 1);
-      pin.dataset.pinId = id;
-      const rec = { id, el: pin, node: legNode(part, i + 1), label: "p" + (i + 1), x: pos.x, y: pos.y, partId: part.id, fixed: true };
-      window.EBAUB.PIN.byId.set(id, rec);
-      if (!window.EBAUB.PIN.byNode.has(rec.node)) window.EBAUB.PIN.byNode.set(rec.node, []);
-      window.EBAUB.PIN.byNode.get(rec.node).push(id);
-      window.EBAUB.PIN.ids.push(id);
-      layer.appendChild(pin);
-    }
-    /* drag to move */
-    if (body && (part.type === "sw" || part.type === "dipsw" || part.type === "seg7")) {
-      makeDraggable(body, part);
-    }
-  }
-  function makeDraggable(body, part) {
-    body.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
-      const start = { x: e.clientX, y: e.clientY };
-      let moved = false;
-      const w0 = window.EBAUB.WIRING.toBoard(e.clientX, e.clientY);
-      const s0 = window.EBAUB.snapBB(w0.x, w0.y);
-      const grabCol = s0 ? s0.c - part.c : 0;
-      const onMove = (ev) => {
-        if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 8) return;
-        moved = true;
-        body.style.opacity = ".55";
-      };
-      const onUp = (ev) => {
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onUp);
-        body.style.opacity = "";
-        if (!moved) return;
-        const w1 = window.EBAUB.WIRING.toBoard(ev.clientX, ev.clientY);
-        const sn = window.EBAUB.snapBB(w1.x, w1.y);
-        if (!sn) return;
-        const cols = PART_DEFS[part.type].cols || PART_DEFS[part.type].pins;
-        part.u = sn.u;
-        part.c = clamp(sn.c - grabCol, 0, COLS() - cols);
-        renderParts(); window.EBAUB.relayoutPins(); window.EBAUB.rebuildHash && window.EBAUB.rebuildHash();
-        emit("parts"); emit("change");
-      };
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", onUp);
-    });
-  }
   let drawSymbol = null; // set by schematic.js
 
   /* little status light on every IC: green = powered correctly, red = power is on but VCC/GND missing */
@@ -608,6 +496,7 @@
       if (PART_DEFS[part.type]) { evaluateDiscrete(part); continue; }
       const def = IC_DEFS[part.type];
       if (!def) continue;
+      if (def.kind === "dipsw") { evaluateDiscrete(part); continue; }
       const key = part.id + ":";
       const L = (pin) => logicAt(legNode(part, pin));
       const { vcc: vccPin, gnd: gndPin } = supplyPins(def);
@@ -757,25 +646,20 @@
     return changed;
   }
 
+  function dropDrive(key, node) { const m = DRV.get(node); if (m) { m.delete(key); if (!m.size) DRV.delete(node); } }
   function evaluateDiscrete(part) {
     if (!part || !part.type) return;
     const key = part.id + ":";
     const P = (i) => legNode(part, i);
-    if (part.type === "sw" || part.type === "dipsw") {
-      setDrive(key + "sw", P(1), part.st.on ? 5 : 0);
-      setDrive(key + "sw2", P(2), 0);
-      setDrive(key + "sw3", P(3), 0);
-    } else if (part.type === "vcc") {
-      setDrive(key + "v", P(1), 5);
-    } else if (part.type === "gnd") {
-      setDrive(key + "g", P(1), 0);
-    } else if (part.type === "led") {
-      // LED between pin1 (anode) and pin2 (cathode) — draw from anode only if forward
-      const a = logicAt(P(1)), c = logicAt(P(2));
-      // do not drive the net; only show glow via CSS in paint()
-    } else if (part.type === "seg7") {
-      // pins a..g = 1..7, dp = 8  → decode to a digit
-      const seg = [1,2,3,4,5,6,7].map((i) => logicAt(P(i)));
+    const def = IC_DEFS[part.type] || PART_DEFS[part.type];
+    if (part.type === "vcc") setDrive(key + "v", P(1), 5);
+    else if (part.type === "gnd") setDrive(key + "g", P(1), 0);
+    else if (def && def.kind === "dipsw") {
+      // an OFF switch pulls its bottom pin LOW; an ON switch joins pin n to pin 9−n (see addPartLinks)
+      for (let i = 1; i <= 4; i++) { const k = key + "d" + i; if (part.st.sw[i - 1]) dropDrive(k, P(i)); else setDrive(k, P(i), 0); }
+    } else if (def && def.kind === "seg7") {
+      const seg = [1, 2, 3, 4, 5, 6, 7].map((i) => logicAt(P(i)));
+      part.st.segs = seg.map((x) => (x === 1 ? 1 : 0)).concat([logicAt(P(8)) === 1 ? 1 : 0]);
       part.st.segDisplay = decodeSeg(seg);
     }
   }
@@ -847,7 +731,7 @@
     setSymbolHook(fn){ drawSymbol = fn; },
     tick, buildNets, netOfNode, valOf, logicAt, logicOf, fgSample,
     placePart, removePart, renderParts, legNode, holePos, holeNode, isFree,
-    IC_DEFS, PART_DEFS, fgSample, QUAD_PINOUT, NOR_PINOUT, XNOR_PINOUT, gatePinout, supplyPins, MUX21_SEL, MUX21_EN, HEX_PINOUT, FF_PINOUT, NOR3_PINOUT, MUX81_PINOUT, DEC38_PINOUT, MUX21_PINOUT, SHIFT4_PINOUT, CTR160_PINOUT, CTR193_PINOUT, ADDER4_PINOUT, CMP4_PINOUT,
+    IC_DEFS, PART_DEFS, fgSample, canPlace, pinCell, legPos, partCols, isSmall, dropDrive, QUAD_PINOUT, NOR_PINOUT, XNOR_PINOUT, gatePinout, supplyPins, MUX21_SEL, MUX21_EN, HEX_PINOUT, FF_PINOUT, NOR3_PINOUT, MUX81_PINOUT, DEC38_PINOUT, MUX21_PINOUT, SHIFT4_PINOUT, CTR160_PINOUT, CTR193_PINOUT, ADDER4_PINOUT, CMP4_PINOUT,
     get shortActive() { return shortActive; },
     get MODEL() { return MODEL; },
     shortNets() {

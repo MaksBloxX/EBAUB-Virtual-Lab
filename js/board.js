@@ -111,7 +111,9 @@
       const mid = top + BB.MARGIN + 5.5 * BB.P;
       const c = clamp(Math.round((x - BB.X0) / BB.P), 0, BB.cols - 1);
       if (x < BB.X0 - 14 || x > BB.X0 + (BB.cols - 1) * BB.P + 14) return null;
-      return { u, c, half: y < mid ? 0 : 1 };
+      const half = y < mid ? 0 : 1;
+      const rowTop = top + BB.MARGIN + (half ? 7 : 0) * BB.P;
+      return { u, c, half, row: clamp(Math.round((y - rowTop) / BB.P), 0, 4) };
     }
     return null;
   }
@@ -280,6 +282,7 @@
   function initKnobs() {
     ELS(".knob").forEach((k) => {
       const isSteps = k.dataset.steps !== undefined;
+      if (k.dataset.cls) k.classList.add(k.dataset.cls);
       const min = isSteps ? 0 : parseFloat(k.dataset.min);
       const max = isSteps ? +k.dataset.steps - 1 : parseFloat(k.dataset.max);
       let val = parseFloat(k.dataset.val);
@@ -412,6 +415,79 @@
     });
   }
 
+
+  /* ───────────── hover labels on every pin / hole (TinkerCAD style) ───────────── */
+  const LETTERS = "ABCDEFGHIJ";
+  const FF_WORDS = { CLR: "clear (active LOW)", PRE: "preset (active LOW)", D: "data input", CLK: "clock (rising edge)", Q: "output Q", "Q̄": "output Q̅", GND: "ground", VCC: "+5 V" };
+  function moduleTip(rec) {
+    const n = rec.node, lab = rec.label || "";
+    let m;
+    const T = (text, role, sub) => ({ text, role, sub: sub || "" });
+    if (n === "P_5V") return T("+5 V supply", "vcc");
+    if (n === "P_GND") return T("Ground (0 V)", "gnd");
+    if (n === "P_N5") return T("−5 V supply", "vcc");
+    if (n === "P_VCC") return T("+V adjustable", "vcc", "0 … +5 V (knob)");
+    if (n === "P_VEE") return T("−V adjustable", "vcc", "0 … −5 V (knob)");
+    if ((m = /^SW(\d)$/.exec(n))) return T("Data switch " + m[1], "out", "output: 1 when switch is up");
+    if ((m = /^LED(\d)$/.exec(n))) return T("LED " + m[1] + " input", "in", "lights when HIGH");
+    if ((m = /^LEVEL(\d)$/.exec(n))) return T("Level switch " + m[1], "out", "+5 V up / −5 V down");
+    if ((m = /^PULSE(\d)$/.exec(n))) return T("Pulse switch " + m[1], "out", "HIGH while pressed");
+    if (n === "FG_SINE") return T("Function generator · sine", "out");
+    if (n === "FG_TRI") return T("Function generator · triangle", "out");
+    if (n === "FG_OUT") return T("Function generator · square", "out", "TTL 0 / 5 V");
+    if (n === "FG_GND") return T("Function generator ground", "gnd");
+    if (n === "PROBE_IN") return T("Logic probe input", "in");
+    if (n === "PROBE_GND") return T("Logic probe ground", "gnd");
+    if (n === "DVM_P") return T("DVM + (measure here)", "in");
+    if (n === "DVM_N") return T("DVM − (ground)", "gnd");
+    if (n === "SPK_P") return T("Speaker +", "in");
+    if (n === "SPK_N") return T("Speaker −", "gnd");
+    if (n === "MTR_P") return T("Current meter +", "in");
+    if (n === "MTR_N") return T("Current meter −", "gnd");
+    if ((m = /^IO(\d)$/.test(n) && /^IO(\d)/.exec(n))) return T("I/O connector " + m[1], "in", "hole, red jack and BNC are the same point");
+    if ((m = /^DB([AB])(\d+)$/.exec(n))) return T("DB25 " + m[1] + " · pin " + m[2], "in");
+    if (n === "FF_VCC") return T("Flip-flop power (VCC)", "vcc");
+    if (n === "FF_GND") return T("Flip-flop ground (GND)", "gnd");
+    if ((m = /^f(\d)_(CLR|D|CLK|PRE|Q|QN)$/.exec(n))) {
+      const k = m[2] === "QN" ? "Q̄" : m[2];
+      return T(`Flip-flop ${+m[1] + 1} · ${k}`, k === "Q" || k === "Q̄" ? "out" : "in", FF_WORDS[k] || "");
+    }
+    if (n.startsWith("bbR")) {
+      const st = n[3], sign = n[4] === "p" ? "+" : "−";
+      return T(`Power rail ${sign}`, sign === "+" ? "vcc" : "gnd", `strip ${+st + 1} · the whole strip is joined`);
+    }
+    m = /^(\d+)\.(\d+)\.(\d)\.(\d)$/.exec(rec.el.dataset.pin || "");
+    if (m) return T(`Hole ${LETTERS[+m[3] * 5 + +m[4]]}${+m[2] + 1}`, "in", `block ${+m[1] + 1} · column ${+m[2] + 1} is joined (5 holes)`);
+    return T(lab || n, "in");
+  }
+  const TIP_COL = { in: "#4aa3ff", out: "#3ddc84", vcc: "#ff6b5e", gnd: "#b9bec8", en: "#f5c542", nc: "#6a6d75" };
+  function initTips() {
+    const tip = document.createElement("div");
+    tip.id = "pinTip";
+    document.body.appendChild(tip);
+    let cur = null;
+    const show = (e) => {
+      const el = e.target.closest ? e.target.closest("[data-pin-id]") : null;
+      if (!el) { if (cur) { tip.classList.remove("on"); cur = null; } return; }
+      if (cur !== el) {
+        cur = el;
+        const rec = PIN.byId.get(el.dataset.pinId);
+        if (!rec) return;
+        const t = rec.tip && typeof rec.tip === "object" ? rec.tip : moduleTip(rec);
+        tip.innerHTML = `<i style="background:${TIP_COL[t.role] || "#4aa3ff"}"></i><b>${t.text}</b>${t.sub ? `<small>${t.sub}</small>` : ""}`;
+        tip.classList.add("on");
+      }
+      const w = tip.offsetWidth || 120;
+      const x = Math.min(e.clientX + 16, window.innerWidth - w - 8);
+      tip.style.left = x + "px"; tip.style.top = (e.clientY + 18) + "px";
+    };
+    const board = EL("#board");
+    board.addEventListener("pointermove", show);
+    board.addEventListener("pointerover", show);
+    board.addEventListener("pointerleave", () => { tip.classList.remove("on"); cur = null; });
+    board.addEventListener("pointerdown", (e) => { if (e.target.closest && e.target.closest(".knob,.bat,.pbtn")) { tip.classList.remove("on"); cur = null; } });
+  }
+
   /* ───────────── init ───────────── */
   function init() {
     buildBreadboard();
@@ -421,6 +497,7 @@
     EL("#dvmGhost").innerHTML = segSVG("8888", { h: 58, on: "rgba(141,255,176,.075)", off: "rgba(141,255,176,.045)", glow: false });
     initKnobs();
     initSwitches();
+    initTips();
     initDataSwitches();
     EL("#probeDigit").innerHTML = segSVG("8", { h: 54, on: "#ff8f6a", off: "rgba(255,143,106,.06)" });
 

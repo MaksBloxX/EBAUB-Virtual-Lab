@@ -44,12 +44,15 @@
       ["74193", "CTR U/D", "4-bit up/down counter"]
     ]},
     { cat: "Discrete", items: [
-      ["sw", "SWITCH", "SPST toggle switch"],
-      ["led", "LED", "Red LED + 330Ω"],
-      ["res", "330Ω", "Resistor"],
-      ["seg7", "7-SEG", "7-segment display"],
-      ["vcc", "+5V", "VCC rail stub"],
-      ["gnd", "GND", "Ground stub"]
+      ["led", "LED · Red", "330 Ω built in"],
+      ["ledg", "LED · Green", "330 Ω built in"],
+      ["ledy", "LED · Yellow", "330 Ω built in"],
+      ["res", "Resistor", "330 Ω, joins two holes"],
+      ["sw", "Slide switch", "SPDT — click to flip"],
+      ["dipsw", "DIP switch ×4", "ON joins pin n to pin 9−n"],
+      ["seg7", "7-segment", "a…g + dp, common built in"],
+      ["vcc", "+5V stub", "gives +5 V to a column"],
+      ["gnd", "GND stub", "gives ground to a column"]
     ]}
   ];
 
@@ -67,7 +70,7 @@
         const disc = !!window.SIM.PART_DEFS[type];
         html += `<button class="part" type="button" data-type="${type}" data-search="${(title + " " + desc + " " + type).toLowerCase()}">
           <span class="ico ${disc ? "discico" : ""}">${disc ? (type === "seg7" ? "8." : title.slice(0, 3)) : type.replace("T", "")}</span>
-          <span><b>${title}</b><small>${desc}${d.pins ? " · " + d.pins + " pin" : ""}</small></span>${disc ? "" : `<span class="pinfo" data-info="${type}" title="Pinout">i</span>`}</button>`;
+          <span><b>${title}</b><small>${desc}${d.pins ? " · " + d.pins + " pin" : ""}</small></span>${disc || type === "dipsw" ? "" : `<span class="pinfo" data-info="${type}" title="Pinout">i</span>`}</button>`;
       }
     }
     list.innerHTML = html;
@@ -152,13 +155,11 @@
     const w = window.EBAUB.WIRING.toBoard(clientX, clientY);
     const sn = window.EBAUB.snapBB(w.x, w.y);
     if (!sn) return null;
-    const BB = window.EBAUB.BB;
-    const disc = !!window.SIM.PART_DEFS[type];
-    const d = defOf(type);
-    const cols = disc ? (d.cols || d.pins) : d.pins / 2;
-    const c = clamp(sn.c - Math.floor(cols / 2), 0, BB.cols - cols);
-    const free = window.SIM.isFree(sn.u, c, 4, cols);
-    return { u: sn.u, c, cols, disc, free };
+    const BB = window.EBAUB.BB, S = window.SIM;
+    const def = defOf(type), small = S.isSmall(def), cols = S.partCols(def);
+    const c = clamp(sn.c - Math.floor((cols - 1) / 2), 0, BB.cols - cols);
+    const opts = small ? { half: sn.half, row: sn.row } : {};
+    return { u: sn.u, c, cols, small, opts, free: S.canPlace(type, sn.u, c, opts) };
   }
   function previewAt(clientX, clientY) {
     const type = trayMode.placing;
@@ -171,16 +172,19 @@
       g.id = "ghostPart"; g.className = "ghostpart";
       EL("#board").appendChild(g);
     }
-    const BB = window.EBAUB.BB, P = BB.P;
-    const a = window.EBAUB.holeXY(p.u, p.c, 0, 4);
-    const b = window.EBAUB.holeXY(p.u, p.c + p.cols - 1, 1, 0);
-    const top = p.disc ? a.y - 34 : a.y - 5;
-    const bottom = p.disc ? a.y + 6 : b.y + 5;
+    const BB = window.EBAUB.BB, P = BB.P, S = window.SIM;
+    let left, top, width, height;
+    if (p.small) {
+      const half = p.opts.half, row = p.opts.row;
+      const a = window.EBAUB.holeXY(p.u, p.c, half, row);
+      left = a.x - P * 0.7; width = (p.cols - 1) * P + P * 1.4;
+      if (half === 0) { top = a.y - 34; height = 40; } else { top = a.y - 6; height = 40; }
+    } else {
+      const a = window.EBAUB.holeXY(p.u, p.c, 0, 4), b = window.EBAUB.holeXY(p.u, p.c + p.cols - 1, 1, 0);
+      left = a.x - P * 0.6; width = (p.cols - 1) * P + P * 1.2; top = a.y - 5; height = b.y - a.y + 10;
+    }
     g.style.display = "flex";
-    g.style.left = (a.x - P * 0.6) + "px";
-    g.style.top = top + "px";
-    g.style.width = ((p.cols - 1) * P + P * 1.2) + "px";
-    g.style.height = (bottom - top) + "px";
+    g.style.left = left + "px"; g.style.top = top + "px"; g.style.width = width + "px"; g.style.height = height + "px";
     g.classList.toggle("bad", !p.free);
     g.textContent = p.free ? (defOf(type).name || type) : "✕";
   }
@@ -190,13 +194,9 @@
     const p = plan(type, clientX, clientY);
     if (!p) { toast("Breadboard-এর ওপর ছাড়ো", "warn", 1500); return false; }
     if (!p.free) { toast("ওখানে আগে থেকেই কিছু আছে", "warn", 1500); return false; }
-    const ok = window.SIM.placePart(type, p.u, p.c, 4);
-    if (ok) {
-      cancelPlacement();
-      if (p.disc) { /* discrete parts stay selected for quick follow-up */ }
-      window.EBAUB.rebuildHash();
-    }
-    return ok;
+    const part = window.SIM.placePart(type, p.u, p.c, 4, p.opts);
+    if (part) { cancelPlacement(); window.EBAUB.rebuildHash(); if (window.EBAUB.selectPart) window.EBAUB.selectPart(part.id); }
+    return !!part;
   }
 
   function initPlacement() {
@@ -374,12 +374,15 @@
     };
     ELS("i", pal).forEach((x) => {
       x.addEventListener("click", () => {
-        window.EBAUB.WIRING.setColor(+x.dataset.c);
-        paint(+x.dataset.c);
-        toast("তার রং: " + WIRE_COLORS[+x.dataset.c].n, "", 1100);
+        const i = +x.dataset.c;
+        window.EBAUB.WIRING.setColor(i);
+        try { localStorage.setItem("ebaubWireColor2", String(i)); } catch (e) { /* ignore */ }
+        paint(i);
+        const changed = window.EBAUB.WIRING.recolorSelected(WIRE_COLORS[i].v);
+        toast(changed ? "তারের রং বদলে " + WIRE_COLORS[i].n + " হলো" : "নতুন তারের রং: " + WIRE_COLORS[i].n + " — এবার দুই পিনে ক্লিক করো", "", 1500);
       });
     });
-    paint(0);
+    paint(window.EBAUB.WIRING.colorIdx);
   }
 
   /* ═════════ save / load ═════════ */
@@ -424,7 +427,7 @@
       vAdj: state.vAdj, vNeg: state.vNeg,
       data: state.data.slice(), level: state.level.slice(),
       fineKnob: state.fineKnob || 0, range: state.range, amp: state.amp, dvmRange: state.dvmRange,
-      parts: state.parts.map((p) => ({ type: p.type, u: p.u, c: p.c, topRow: p.topRow })),
+      parts: state.parts.map((p) => ({ type: p.type, u: p.u, c: p.c, topRow: p.topRow, half: p.half, row: p.row, on: p.st && p.st.on, sw: p.st && p.st.sw })),
       wires: state.wires.map((w) => ({ a: encPin(w.a), b: encPin(w.b), color: w.color })).filter((w) => w.a && w.b)
     };
   }
@@ -432,7 +435,10 @@
     state.parts.length = 0;
     window.SIM.renderParts();
     (d.parts || []).forEach((p) => {
-      if (window.SIM.IC_DEFS[p.type] || window.SIM.PART_DEFS[p.type]) window.SIM.placePart(p.type, p.u, p.c, p.topRow);
+      if (window.SIM.IC_DEFS[p.type] || window.SIM.PART_DEFS[p.type]) {
+        const part = window.SIM.placePart(p.type, p.u, p.c, 4, { half: p.half, row: p.row, quiet: true });
+        if (part) { if (p.on) part.st.on = 1; if (Array.isArray(p.sw)) part.st.sw = p.sw.slice(0, 4); }
+      }
     });
     state.wires = [];
     (d.wires || []).forEach((w) => {
@@ -498,7 +504,7 @@
 
   /* ═════════ mission ═════════ */
   function openMission() {
-    const done = Object.keys(JSON.parse(localStorage.getItem("ebaubCurriculum") || "{}").done || {}).length;
+    const done = Object.keys(JSON.parse(localStorage.getItem("ebaubCurriculum2") || "{}").done || {}).length;
     modal(`
       <div class="mission-modal">
         <div class="mm-head">
@@ -522,7 +528,7 @@
         <div class="mm-block">
           <h3>📌 লক্ষ্যমাত্রা</h3>
           <ul>
-            <li>সেমিস্টারের ১১টা ল্যাব নিজে করে ফেলা।</li>
+            <li>সবগুলো ল্যাব নিজে করে ফেলা — গেট থেকে কাউন্টার পর্যন্ত।</li>
             <li>প্রতিটা গেটের truth table নিজে বের করে auto-check দিয়ে মেলানো।</li>
             <li>সাধারণ ভুল ধরতে শেখা: power না দেওয়া, pin 14/7 ভুলে যাওয়া, input ফাঁকা রাখা।</li>
             <li>Circuit Doctor-এর রিপোর্ট পড়ে নিজে ভুল খুঁজে বের করা।</li>
@@ -531,7 +537,7 @@
         <div class="mm-block">
           <h3>📊 তোমার অগ্রগতি</h3>
           <div class="mm-prog">
-            <div><b>${done}/11</b><span>ল্যাব শেষ</span></div>
+            <div><b>${done}/${window.CURRICULUM.CURRICULUM.length}</b><span>ল্যাব শেষ</span></div>
             <div><b>${state.wires.length}</b><span>তার</span></div>
             <div><b>${state.parts.length}</b><span>IC বসানো</span></div>
           </div>
@@ -544,8 +550,11 @@
     `);
   }
     function updateMissionStats() {
-    const e = EL("#msExp"), w = EL("#msWires"), p = EL("#msParts");
-    if (e) e.textContent = Object.keys(state.done || {}).length;
+    const e = EL("#msExp"), w = EL("#msWires"), p = EL("#msParts"), t = EL("#msTot");
+    let done = {};
+    try { done = JSON.parse(localStorage.getItem("ebaubCurriculum2") || "{}").done || {}; } catch (err) { done = {}; }
+    if (e) e.textContent = Object.keys(done).filter((k) => done[k]).length;
+    if (t && window.CURRICULUM) t.textContent = window.CURRICULUM.CURRICULUM.length;
     if (w) w.textContent = state.wires.length;
     if (p) p.textContent = state.parts.length;
   }

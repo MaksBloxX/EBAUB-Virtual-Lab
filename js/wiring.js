@@ -8,9 +8,9 @@
   const { EL, ELS, state, WIRE_COLORS, on, emit, toast, blip, clamp } = window.EBAUB;
 
   const W = { active: false, from: null, wiresLayer: null, ghost: null, undo: [], redo: [] };
-  let colorIdx = 0;
-  const COLOR_KEY = "ebaubWireColor";
-  try { colorIdx = parseInt(localStorage.getItem(COLOR_KEY) || "0", 10) || 0; } catch (e) { colorIdx = 0; }
+  let colorIdx = 4;           // green, like TinkerCAD
+  const COLOR_KEY = "ebaubWireColor2";
+  try { colorIdx = parseInt(localStorage.getItem(COLOR_KEY) || "4", 10); if (!(colorIdx >= 0 && colorIdx < 8)) colorIdx = 4; } catch (e) { colorIdx = 0; }
 
   /* ─────────── board-space helpers ─────────── */
   function toBoard(clientX, clientY) {
@@ -41,7 +41,8 @@
     if (/P_5V|P_VCC|VA_P|FF_VCC/.test(N)) return "#e74c3c";
     if (/P_GND|FF_GND/.test(N)) return "#3b3f46";
     if (/P_N5|P_VEE|VA_N/.test(N)) return "#2471a3";
-    return WIRE_COLORS[colorIdx].v;
+    const cyc = [2, 3, 4, 5, 6];            // blue, purple, green, yellow, orange — auto-setup only
+    return WIRE_COLORS[cyc[(smartColor.n = ((smartColor.n || 0) + 1)) % cyc.length]].v;
   }
 
   /* ─────────── wire model ─────────── */
@@ -233,7 +234,7 @@
 
   function commitWire(a, b) {
     const before = state.wires.length;
-    addWire(a, b, smartColor(nodeOf(a), nodeOf(b)), true);
+    addWire(a, b, WIRE_COLORS[colorIdx].v, true);      // always the colour the user picked
     if (state.wires.length > before) {
       pushUndo({ type: "add", wire: JSON.parse(JSON.stringify(state.wires[state.wires.length - 1])) });
       blip(880, 35, 0.03);
@@ -257,6 +258,15 @@
     selWire = id;
     ELS("#wireLayer g.wgroup").forEach((g) => g.classList.toggle("sel", g.dataset.wid === id));
     if (id) window.EBAUB.selectPart && window.EBAUB.selectPart(null, true);
+  }
+  /* click a colour while a wire is selected → recolour that wire (like TinkerCAD) */
+  function recolorSelected(v) {
+    const w = selWire && state.wires.find((x) => x.id === selWire);
+    if (!w) return false;
+    w.color = v;
+    drawWires();
+    emit("change");
+    return true;
   }
   function deleteSelected() {
     if (selWire) {
@@ -362,7 +372,7 @@
 
     window.EBAUB.WIRING = {
       drawWires, addWire, removeWire, clearWires, undo, redo, pushUndo,
-      pinPos, toBoard, paintPinLevels, selectPin, setSelected, setMode, selectWire,
+      pinPos, toBoard, paintPinLevels, selectPin, setSelected, setMode, selectWire, recolorSelected,
       get mode() { return MODE; },
       get color() { return WIRE_COLORS[colorIdx].v; },
       setColor(i) { colorIdx = i; },

@@ -1,6 +1,5 @@
 # EBAUB Virtual Lab — SB-700 Analog/Digital Trainer
 > **Department of Computer Science & Engineering** · EXIM Bank Agricultural University Bangladesh
-> https://maksbloxx.github.io/EBAUB-Virtual-Lab/
 
 ![logo](assets/logo.png)
 
@@ -26,6 +25,22 @@ EBAUB students, with a TinkerCAD-style parts tray, an 11-lab syllabus curriculum
 live measurements and auto-checked tests.
 
 ---
+
+## ✨ v2.2 — parts, wires, labs
+
+* **IC orientation like a real DIP**: notch on the left, **pin 1 at the bottom-left**, numbers run counter-clockwise (so pin 14 / VCC is top-left).
+  The chip drawing is a flat dark package with the name and small pin numbers.
+* **Hover labels** on every pin and hole (`Input 1A`, `Output 1Y`, `Power (VCC)`, `Ground (GND)`, `Cathode (−)`, `Anode (+)`, board sockets, breadboard holes).
+* **Parts that work** (`js/discrete.js`): red / green / yellow **LED** (glows when anode − cathode ≥ 1.8 V), resistor (joins its two holes),
+  SPDT slide switch, 4-way **DIP switch**, 7-segment display, +5 V / GND stubs. All of them can be **dragged to any hole**; click selects, `Delete` removes.
+* **Wire colours are the user's choice**: red, black, blue, purple, green, yellow, orange, white (keys `1`–`8`). The board never recolours a wire for you.
+  Click a wire, then a colour, to recolour it.
+* **Controls**: rocker power switch; knobs drawn as potentiometers (dark ring with ticks, flat coloured dial, dark pointer) in the board colours.
+* **Labs rebuilt** (`js/labs-fec.js`) as the usual DLD lab sheet — Exp 1 AND/OR/NOT/NAND/NOR/XOR/XNOR, Exp 2 NAND universality, Exp 3 NOR universality,
+  Exp 4 Boolean/K-map, Exp 5 half adder, Exp 6 full adder, then subtractor, MUX/DEMUX, encoder/decoder, code converters, flip-flops, counters, shift register.
+  Auto-setup builds rails, jumpers and one LED per output on the breadboard. The truth table is **live**: the row that matches the switches is highlighted
+  and shows the real output; click a row to set the switches.
+* Fixed: opening a lab in the side panel no longer jumps the panel to the left.
 
 ## ✨ v2.1 — board rebuilt from the real SB-700 photo
 
@@ -169,7 +184,9 @@ css/board.css       the board itself, switches, knobs, floating tools
 js/core.js          state, utils, 7-segment renderer, audio, bus
 js/board.js         breadboard geometry, DB25, switches, knobs + pin registry
 js/view.js          pan / zoom engine
-js/pinouts.js       IC pin names + the pinout viewer
+js/pinouts.js       IC pin names, hover labels + the pinout viewer
+js/discrete.js      LED, resistor, switches, DIP, 7-segment (draw, move, glow)
+js/labs-fec.js      the experiment list (Exp 1–6 + more) with auto-setup
 js/sim.js           union-find net solver, IC & FF models, conflicts
 js/wiring.js        click/drag wiring, colours, undo/redo
 js/instruments.js   DVM, mA meter, probe, scope, speaker
