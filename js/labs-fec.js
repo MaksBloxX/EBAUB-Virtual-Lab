@@ -271,6 +271,62 @@
     manual: ["1 + 1 + 1 = 11 দেখেছি"]
   }]);
 
+  /* ───────── Exp 7 · 555 timer — traffic-light flasher ───────── */
+  function make555() {
+    const lab = {
+      group: "Exp 7 · 555 timer",
+      title: "555 flasher — red/green traffic light", bn: "৫৫৫ টাইমার — ট্রাফিক লাইট",
+      chip: "NE555",
+      aim: "555 timer দিয়ে একটা oscillator বানানো — দুটো LED পালা করে জ্বলবে (লাল, তারপর সবুজ)।",
+      theory: [
+        ["555 astable", "R1, R2 আর C ঠিক করে দেয় আউটপুট কত দ্রুত 1–0 হবে।"],
+        ["Formula", "f = 1.44 / ((R1 + 2·R2) · C)   ·   HIGH সময় = 0.693·(R1 + R2)·C   ·   LOW সময় = 0.693·R2·C"],
+        ["এই সার্কিটে", "R1 = 1 kΩ, R2 = 47 kΩ, C = 10 µF → প্রায় 1.5 Hz (সেকেন্ডে দেড়বার)।"],
+        ["দুটো LED", "লাল LED: আউটপুট HIGH হলে জ্বলে। সবুজ LED: আউটপুট LOW হলে জ্বলে (+5 V থেকে pin 3-এ কারেন্ট যায়)।"]
+      ],
+      apparatus: ["NE555 timer", "Resistor ×2 (1 kΩ, 47 kΩ)", "Capacitor 10 µF", "LED লাল + সবুজ", "+5 V and GND"],
+      build: [
+        "Auto-setup চাপলে সব নিজে লেগে যাবে। নিজে করতে চাইলে নিচের ধাপগুলো ধরো (Parts → NE555, Resistor, Capacitor, LED)।",
+        "NE555: pin 8 → +5 V, pin 1 → GND, pin 4 (RESET) → +5 V।",
+        "pin 2 আর pin 6 একটা তার দিয়ে জোড়ো।",
+        "R1 = 1 kΩ: একদিকে +5 V, অন্যদিকে pin 7। R2 = 47 kΩ: একদিকে pin 7, অন্যদিকে pin 6।",
+        "Capacitor 10 µF: লম্বা পা (+) → pin 6, ছোট পা (−, সাদা দাগ) → GND। Resistor/Capacitor-এ ক্লিক করলে মান বদলায়।",
+        "লাল LED: Anode ← pin 3, Cathode → GND। সবুজ LED: Anode ← +5 V, Cathode ← pin 3।",
+        "দুটো LED পালা করে জ্বলবে। R2 বা C বদলে গতি বদলে দেখো। Net Monitor-এ Circuit Doctor দেখাবে কিছু ভুল থাকলে।"
+      ],
+      expr: "f = 1.44 / ((R1 + 2R2)·C) ≈ 1.5 Hz",
+      manual: ["লাল আর সবুজ পালা করে জ্বলছে", "R2 বদলে গতি পাল্টে দেখেছি", "T = 0.693·(R1 + 2R2)·C মিলিয়েছি"],
+      setup() {
+        if (!state.power) window.EBAUB.setPower(true);
+        C.clearBoard();
+        const u = 0;
+        add(panelPin("P_5V"), railPin(u, "+", 1), "red");
+        add(panelPin("P_GND"), railPin(u, "-", 3), "black");
+        add(panelPin("P_5V"), railPin(u + 1, "+", 1), "red");
+        add(panelPin("P_GND"), railPin(u + 1, "-", 3), "black");
+        const ic = S().placePart("555", u, 10, 4, { quiet: true });
+        const R1 = S().placePart("res", u, 16, 4, { half: 0, row: 2, quiet: true, val: 1000 });
+        const R2 = S().placePart("res", u, 22, 4, { half: 0, row: 2, quiet: true, val: 47000 });
+        const Cx = S().placePart("cap", u, 28, 4, { half: 0, row: 3, quiet: true, val: 10e-6 });
+        const red = S().placePart("led", u, 34, 4, { half: 1, row: 2, quiet: true });
+        const grn = S().placePart("ledg", u, 40, 4, { half: 1, row: 2, quiet: true });
+        const L = (p, n) => C.legPin(p, n);
+        add(L(ic, 8), railPin(u, "+", 11), "red");        // VCC
+        add(L(ic, 1), railPin(u + 1, "-", 11), "black");  // GND
+        add(L(ic, 4), railPin(u + 1, "+", 13), "red");    // RESET → +5 V
+        add(L(ic, 2), L(ic, 6), "yellow");                // trigger = threshold
+        add(L(R1, 1), L(ic, 7), "orange");  add(L(R1, 2), railPin(u, "+", 19), "red");
+        add(L(R2, 1), L(ic, 7), "orange");  add(L(R2, 2), L(ic, 6), "purple");
+        add(L(Cx, 2), L(ic, 6), "purple");  add(L(Cx, 1), railPin(u, "-", 28), "black");
+        add(L(ic, 3), L(red, 2), "blue");   add(L(red, 1), railPin(u + 1, "-", 34), "black");
+        add(railPin(u + 1, "+", 41), L(grn, 2), "red"); add(L(grn, 1), L(ic, 3), "green");
+        C.settleSim();
+        C.finishSetup();
+      }
+    };
+    return lab;
+  }
+
   /* ───────── assemble the final lab list ───────── */
   const arr = C.CURRICULUM;
   const old = arr.slice();
@@ -286,6 +342,7 @@
   const kmap = byNo(5);
   if (kmap) { kmap.no = no++; kmap.group = "Exp 4 · Simplification"; kmap.kmap = true; fresh.push(kmap); }
   labs.slice(13).forEach(([group, spec]) => { fresh.push(make(no++, group, spec)); });
+  { const l555 = make555(); l555.no = no++; fresh.push(l555); }
   [4, 6, 7, 8, 9, 10, 11].forEach((n) => {
     const l = byNo(n);
     if (!l) return;

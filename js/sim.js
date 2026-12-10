@@ -10,6 +10,7 @@
 
   /* ═════════════ 1. IC catalogue ═════════════ */
   const IC_DEFS = {
+    "555": { name: "NE555", desc: "555 timer (astable)", bn: "৫৫৫ টাইমার", pins: 8, kind: "timer555", vcc: 8, gnd: 1 },
     "dipsw": { name: "DIP-4", desc: "4-switch DIP switch (ON joins pin n to pin 9−n)", bn: "ডিপ সুইচ", pins: 8, kind: "dipsw" },
     "7400": { name: "SN7400", desc: "Quad 2-input NAND", bn: "৪টি NAND গেট", pins: 14, kind: "gates" },
     "7408": { name: "SN7408", desc: "Quad 2-input AND", bn: "৪টি AND গেট", pins: 14, kind: "gates" },
@@ -55,10 +56,11 @@
     "led":   { name: "LED",       desc: "Red LED (330 Ω built in)",    bn: "লাল LED",   pins: 2, cols: 2, kind: "disc", color: "red",    pinCols: [0, 1], pinNames: ["Cathode (−)", "Anode (+)"] },
     "ledg":  { name: "LED",       desc: "Green LED (330 Ω built in)",  bn: "সবুজ LED",  pins: 2, cols: 2, kind: "disc", color: "green",  pinCols: [0, 1], pinNames: ["Cathode (−)", "Anode (+)"] },
     "ledy":  { name: "LED",       desc: "Yellow LED (330 Ω built in)", bn: "হলুদ LED",  pins: 2, cols: 2, kind: "disc", color: "yellow", pinCols: [0, 1], pinNames: ["Cathode (−)", "Anode (+)"] },
-    "res":   { name: "330Ω",      desc: "Resistor",                    bn: "রেজিস্টর",  pins: 2, cols: 4, kind: "disc", pinCols: [0, 3], pinNames: ["Terminal 1", "Terminal 2"] },
+    "res":   { name: "Resistor",  desc: "Resistor (click to change value)",                    bn: "রেজিস্টর",  pins: 2, cols: 4, kind: "disc", pinCols: [0, 3], pinNames: ["Terminal 1", "Terminal 2"] },
     "sw":    { name: "SLIDE SW",  desc: "SPDT slide switch",           bn: "স্লাইড সুইচ", pins: 3, cols: 3, kind: "disc", pinCols: [0, 1, 2], pinNames: ["Terminal A (switch up)", "Common", "Terminal B (switch down)"] },
     "vcc":   { name: "+5V",       desc: "+5 V stub",                   bn: "+৫V",       pins: 1, cols: 1, kind: "disc", pinCols: [0], pinNames: ["+5 V"] },
     "gnd":   { name: "GND",       desc: "Ground stub",                 bn: "গ্রাউন্ড",   pins: 1, cols: 1, kind: "disc", pinCols: [0], pinNames: ["Ground"] },
+    "cap":   { name: "Capacitor", desc: "Electrolytic capacitor (click to change value)", bn: "ক্যাপাসিটর", pins: 2, cols: 2, kind: "disc", pinCols: [0, 1], pinNames: ["Negative (−)", "Positive (+)"] },
     "seg7":  { name: "7-SEG",     desc: "7-segment display (a…g, dp)", bn: "সেভেন সেগমেন্ট", pins: 8, cols: 8, kind: "seg7", pinCols: [0, 1, 2, 3, 4, 5, 6, 7], pinNames: ["a", "b", "c", "d", "e", "f", "g", "dp"] }
   };
 
@@ -155,6 +157,9 @@
 
   const MODEL = { nets: new Map(), nodeRoot: new Map(), rev: 0 };
 
+  let simT = 0;
+  let WR = null;                       // node → net root using wires only (used by the 555 to see its R and C)
+  const wr = (node) => (WR && WR.get(node)) || node;
   function buildNets() {
     UF.reset();
     for (const node of window.EBAUB.PIN.byNode.keys()) UF.add(node);
@@ -162,10 +167,22 @@
       const pa = window.EBAUB.PIN.byId.get(w.a), pb = window.EBAUB.PIN.byId.get(w.b);
       if (pa && pb) UF.union(pa.node, pb.node);
     }
+    /* a 555 looks at its timing parts through the plain wire nets; a resistor that touches pin 2/6/7 must not short them together */
+    const has555 = state.parts.some((p) => p && p.type === "555");
+    let timingRoots = null;
+    if (has555) {
+      WR = new Map();
+      for (const node of window.EBAUB.PIN.byNode.keys()) WR.set(node, UF.find(node));
+      timingRoots = new Set();
+      for (const p of state.parts) if (p && p.type === "555") [2, 6, 7].forEach((n) => timingRoots.add(wr(legNode(p, n))));
+    } else WR = null;
     /* parts that join nets: a resistor passes the logic level, a slide switch joins COMMON to one side, a DIP switch joins pin n to pin 9−n when ON */
     for (const part of state.parts) {
       if (!part) continue;
-      if (part.type === "res") UF.union(legNode(part, 1), legNode(part, 2));
+      if (part.type === "res") {
+        if (timingRoots && (timingRoots.has(wr(legNode(part, 1))) || timingRoots.has(wr(legNode(part, 2))))) continue;   // part of an RC timing network
+        UF.union(legNode(part, 1), legNode(part, 2));
+      }
       else if (part.type === "sw") UF.union(legNode(part, 2), legNode(part, part.st.on ? 1 : 3));
       else if (part.type === "dipsw") for (let i = 1; i <= 4; i++) if (part.st.sw[i - 1]) UF.union(legNode(part, i), legNode(part, 9 - i));
     }
@@ -281,6 +298,8 @@
     const small = isSmall(def);
     const part = { id: uid(small ? "dp" : "ic"), type, u, c, topRow: 4, st: { on: 0, q: [0, 0], prevClk: ["X", "X"], reg: 0, cnt: 0, prevEdge: "X", ff: [0, 0, 0, 0], sw: [0, 0, 0, 0] } };
     if (small) { part.half = opts.half || 0; part.row = opts.row !== undefined ? opts.row : (part.half ? 0 : 4); }
+    if (type === "res") part.st.val = opts.val || 330;
+    if (type === "cap") part.st.val = opts.val || 10e-6;
     state.parts.push(part);
     renderParts();
     window.EBAUB.relayoutPins && window.EBAUB.relayoutPins();
@@ -477,6 +496,30 @@
   /* ── discrete component rendering ── */
   let drawSymbol = null; // set by schematic.js
 
+  /* 555 astable: R1 = +5V↔pin 7, R2 = pin 7↔pin 6, C = pin 6↔GND, pins 2 and 6 joined */
+  function timer555(part) {
+    const n = (p) => wr(legNode(part, p));
+    const vccN = n(8), gndN = n(1), n2 = n(2), n6 = n(6), n7 = n(7);
+    if (n2 !== n6) return { err: "pin 2 আর pin 6 তার দিয়ে জুড়তে হবে (trigger = threshold)" };
+    let R1 = null, R2 = null, C = null;
+    for (const r of state.parts) {
+      if (!r) continue;
+      if (r.type === "res") {
+        const a = wr(legNode(r, 1)), b = wr(legNode(r, 2)), v = (r.st && r.st.val) || 330;
+        if ((a === vccN && b === n7) || (b === vccN && a === n7)) R1 = v;
+        else if ((a === n7 && b === n6) || (b === n7 && a === n6)) R2 = v;
+      } else if (r.type === "cap") {
+        const a = wr(legNode(r, 1)), b = wr(legNode(r, 2));
+        if ((a === n6 && b === gndN) || (b === n6 && a === gndN)) C = (r.st && r.st.val) || 10e-6;
+      }
+    }
+    if (R1 === null) return { err: "R1 লাগেনি: +5V ↔ pin 7 এর মাঝে একটা resistor বসাও" };
+    if (R2 === null) return { err: "R2 লাগেনি: pin 7 ↔ pin 6 এর মাঝে একটা resistor বসাও" };
+    if (C === null) return { err: "Capacitor লাগেনি: pin 6 ↔ GND এর মাঝে একটা capacitor বসাও" };
+    const T1 = 0.693 * (R1 + R2) * C, T2 = 0.693 * R2 * C;
+    return { R1, R2, C, T1, T2, T: T1 + T2, f: 1 / (T1 + T2) };
+  }
+
   /* little status light on every IC: green = powered correctly, red = power is on but VCC/GND missing */
   function setIcStatus(part, ok) {
     part._ok = ok;
@@ -518,6 +561,16 @@
           }
           if (y === "X") clearDriveKey(key + "g" + g.g);
           else setDrive(key + "g" + g.g, legNode(part, g.Y), y * 5);
+        }
+      } else if (def.kind === "timer555") {
+        const t = timer555(part);
+        part.st.timing = t;
+        const rst = L(4);
+        if (t.err || rst === 0) { part.st.t0 = undefined; setDrive(key + "o", legNode(part, 3), 0); }
+        else {
+          if (part.st.t0 === undefined) part.st.t0 = simT;
+          const ph = (simT - part.st.t0) % t.T;
+          setDrive(key + "o", legNode(part, 3), ph < t.T1 ? 5 : 0);
         }
       } else if (def.kind === "nor3") {
         for (const g of NOR3_PINOUT) {
@@ -573,6 +626,7 @@
         const P = CTR160_PINOUT;
         const clk = L(P.CLK);
         let cnt = part.st.cnt || 0;
+        if (part.st.prevEdge === undefined || part.st.prevEdge === "X") part.st.prevEdge = clk === 1 ? 1 : 0;   // powering up with CLK high is not an edge
         if (L(P.CLR) === 0) cnt = 0;
         else if (L(P.LOAD) === 0) {
           cnt = L(P.D0) * 1 + L(P.D1) * 2 + L(P.D2) * 4 + L(P.D3) * 8;
@@ -588,6 +642,7 @@
         const P = CTR193_PINOUT;
         const up = L(P.UP), dn = L(P.DN);
         let cnt = part.st.cnt || 0;
+        if (part.st.prevUp === undefined) { part.st.prevUp = up === 1 ? 1 : 0; part.st.prevDn = dn === 1 ? 1 : 0; }   // first look at the clocks is not an edge
         if (L(P.CLR) === 1) cnt = 0;
         else if (L(P.LOAD) === 0) cnt = L(P.D0) * 1 + L(P.D1) * 2 + L(P.D2) * 4 + L(P.D3) * 8;
         else if (up === 1 && part.st.prevUp !== 1) cnt = (cnt + 1) & 15;
@@ -699,6 +754,7 @@
   /* ═════════════ 8. master tick ═════════════ */
   let shortActive = false;
   function tick(tSec) {
+    simT = tSec;
     fgNow = fgSample(tSec, 1); fgSine = fgSample(tSec, 0); fgTri = fgSample(tSec, 2);
     if (!state.power) { DRV.clear(); }
     let passes = 0;
@@ -731,7 +787,7 @@
     setSymbolHook(fn){ drawSymbol = fn; },
     tick, buildNets, netOfNode, valOf, logicAt, logicOf, fgSample,
     placePart, removePart, renderParts, legNode, holePos, holeNode, isFree,
-    IC_DEFS, PART_DEFS, fgSample, canPlace, pinCell, legPos, partCols, isSmall, dropDrive, QUAD_PINOUT, NOR_PINOUT, XNOR_PINOUT, gatePinout, supplyPins, MUX21_SEL, MUX21_EN, HEX_PINOUT, FF_PINOUT, NOR3_PINOUT, MUX81_PINOUT, DEC38_PINOUT, MUX21_PINOUT, SHIFT4_PINOUT, CTR160_PINOUT, CTR193_PINOUT, ADDER4_PINOUT, CMP4_PINOUT,
+    IC_DEFS, PART_DEFS, timer555, fgSample, canPlace, pinCell, legPos, partCols, isSmall, dropDrive, QUAD_PINOUT, NOR_PINOUT, XNOR_PINOUT, gatePinout, supplyPins, MUX21_SEL, MUX21_EN, HEX_PINOUT, FF_PINOUT, NOR3_PINOUT, MUX81_PINOUT, DEC38_PINOUT, MUX21_PINOUT, SHIFT4_PINOUT, CTR160_PINOUT, CTR193_PINOUT, ADDER4_PINOUT, CMP4_PINOUT,
     get shortActive() { return shortActive; },
     get MODEL() { return MODEL; },
     shortNets() {

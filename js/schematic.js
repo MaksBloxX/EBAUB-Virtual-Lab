@@ -127,7 +127,7 @@
         return net ? net : null;
       };
       if (def.kind === "gates") {
-        for (const g of window.SIM.QUAD_PINOUT) {
+        for (const g of window.SIM.gatePinout(def)) {
           gates.push({
             id: part.id + "g" + g.g, type: part.type, name: def.name, gu: g.g,
             inA: inNet(g.A), pinA: g.A, inB: inNet(g.B), pinB: g.B, out: inNet(g.Y), pinY: g.Y
@@ -185,7 +185,7 @@
     const gx = inPanelW + 44 + 70;     // centre of first gate column
     const gw = 78, gh = 54;
 
-    let s = `<svg id="schemSvg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="width:100%;height:${Math.min(H * 0.8, 236)}px">
+    let s = `<svg id="schemSvg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="width:100%;height:auto;max-height:none">
       <defs>
         <filter id="gloww" x="-30%" y="-30%" width="160%" height="160%">
           <feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>

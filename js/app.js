@@ -43,11 +43,15 @@
       ["74160", "CTR 10", "Decade counter"],
       ["74193", "CTR U/D", "4-bit up/down counter"]
     ]},
+    { cat: "Timer", items: [
+      ["555", "NE555 timer", "Astable flasher (R1, R2, C)"]
+    ]},
     { cat: "Discrete", items: [
       ["led", "LED · Red", "330 Ω built in"],
       ["ledg", "LED · Green", "330 Ω built in"],
       ["ledy", "LED · Yellow", "330 Ω built in"],
-      ["res", "Resistor", "330 Ω, joins two holes"],
+      ["res", "Resistor", "click it to change the value"],
+      ["cap", "Capacitor", "electrolytic, click to change value"],
       ["sw", "Slide switch", "SPDT — click to flip"],
       ["dipsw", "DIP switch ×4", "ON joins pin n to pin 9−n"],
       ["seg7", "7-segment", "a…g + dp, common built in"],
@@ -98,6 +102,7 @@
         if (!dragging) {
           dragging = true;
           startPlacement(type, true);
+          hidePanelKeepPlacing();
           chip = document.createElement("div");
           chip.className = "dragghost";
           chip.textContent = (defOf(type).name || type);
@@ -112,11 +117,10 @@
         window.removeEventListener("pointercancel", up);
         if (chip) chip.remove();
         if (dragging) {
-          const over = document.elementFromPoint(ev.clientX, ev.clientY);
-          if (over && over.closest("#partsPanel")) { cancelPlacement(); return; }
           if (!placeAt(ev.clientX, ev.clientY)) cancelPlacement();
         } else {
           startPlacement(type);
+          hidePanelKeepPlacing();          // the panel covers the breadboard — get it out of the way
         }
       };
       window.addEventListener("pointermove", move);
@@ -125,6 +129,12 @@
     }));
     ELS("#ppClose").forEach ? 0 : 0;
     EL("#ppClose").addEventListener("click", () => openTray(false));
+  }
+
+  /* hide the floating panel without cancelling the part that is being placed */
+  function hidePanelKeepPlacing() {
+    EL("#partsPanel").hidden = true;
+    EL("#trayB").classList.remove("on");
   }
 
   function openTray(show) {
@@ -195,7 +205,10 @@
     if (!p) { toast("Breadboard-এর ওপর ছাড়ো", "warn", 1500); return false; }
     if (!p.free) { toast("ওখানে আগে থেকেই কিছু আছে", "warn", 1500); return false; }
     const part = window.SIM.placePart(type, p.u, p.c, 4, p.opts);
-    if (part) { cancelPlacement(); window.EBAUB.rebuildHash(); if (window.EBAUB.selectPart) window.EBAUB.selectPart(part.id); }
+    if (part) {
+      cancelPlacement(); window.EBAUB.rebuildHash(); if (window.EBAUB.selectPart) window.EBAUB.selectPart(part.id);
+      openTray(false);                      // the panel covers the left of the board — close it so the sockets are reachable
+    }
     return !!part;
   }
 
@@ -262,11 +275,21 @@
       if (vcc !== 1) out.push(["bad", "✗", `${def.name}: pin ${vccPin} (VCC) +5V পাচ্ছে না — IC চলবে না`]);
       else if (gnd !== 0) out.push(["bad", "✗", `${def.name}: pin ${gndPin} (GND) গ্রাউন্ডে যায়নি`]);
       else out.push(["ok", "✓", `${def.name}: পাওয়ার ঠিক (pin ${vccPin} → +5V, pin ${gndPin} → GND)`]);
+      if (def.kind === "timer555") {
+        const t = S.timer555(part);
+        if (t.err) out.push(["warn", "•", `${def.name}: ${t.err}`]);
+        else out.push(["ok", "✓", `${def.name}: astable চলছে — f ≈ ${t.f < 10 ? t.f.toFixed(2) : t.f.toFixed(0)} Hz (HIGH ${(t.T1 * 1000).toFixed(0)} ms, LOW ${(t.T2 * 1000).toFixed(0)} ms)`]);
+        if (S.logicAt(S.legNode(part, 4)) === 0) out.push(["warn", "•", `${def.name}: RESET (pin 4) LOW — আউটপুট বন্ধ। pin 4 → +5 V দাও`]);
+        continue;
+      }
       const info = window.EBAUB.pinInfo(part.type) || [];
       const outs = info.filter((p) => p.role === "out"), ins = info.filter((p) => p.role === "in" || p.role === "en");
       const used = (p) => { const net = S.netOfNode(S.legNode(part, p.n)); return net && net.members.length > 1; };
       if (outs.length && !outs.some(used)) out.push(["warn", "•", `${def.name}: কোনো আউটপুট কোথাও জোড়া নেই — আউটপুট একটা LED-এ দাও`]);
-      const open = ins.filter((p) => !used(p));
+      // open inputs matter only on gates/channels the student is actually using (a quad IC has 4 gates; 1 is enough)
+      const grp = (p) => { const m = /^(\d)/.exec(p.name); return m ? m[1] : "*"; };
+      const usedGroups = new Set(info.filter((p) => (p.role === "in" || p.role === "out" || p.role === "en") && used(p)).map(grp));
+      const open = ins.filter((p) => !used(p) && (grp(p) === "*" || usedGroups.has(grp(p))));
       if (open.length) out.push(["warn", "•", `${def.name}: ${open.length}টা ইনপুট খোলা (${open.slice(0, 6).map((p) => p.name).join(", ")}${open.length > 6 ? "…" : ""}) — switch বা +5V/GND-এ জোড়ো`]);
     }
     if (state.parts.length === 0 && state.wires.length) out.push(["warn", "•", "কোনো IC নেই — Parts থেকে IC টেনে এনে breadboard-এ বসাও"]);
@@ -427,7 +450,7 @@
       vAdj: state.vAdj, vNeg: state.vNeg,
       data: state.data.slice(), level: state.level.slice(),
       fineKnob: state.fineKnob || 0, range: state.range, amp: state.amp, dvmRange: state.dvmRange,
-      parts: state.parts.map((p) => ({ type: p.type, u: p.u, c: p.c, topRow: p.topRow, half: p.half, row: p.row, on: p.st && p.st.on, sw: p.st && p.st.sw })),
+      parts: state.parts.map((p) => ({ type: p.type, u: p.u, c: p.c, topRow: p.topRow, half: p.half, row: p.row, on: p.st && p.st.on, sw: p.st && p.st.sw, val: p.st && p.st.val })),
       wires: state.wires.map((w) => ({ a: encPin(w.a), b: encPin(w.b), color: w.color })).filter((w) => w.a && w.b)
     };
   }
@@ -436,7 +459,7 @@
     window.SIM.renderParts();
     (d.parts || []).forEach((p) => {
       if (window.SIM.IC_DEFS[p.type] || window.SIM.PART_DEFS[p.type]) {
-        const part = window.SIM.placePart(p.type, p.u, p.c, 4, { half: p.half, row: p.row, quiet: true });
+        const part = window.SIM.placePart(p.type, p.u, p.c, 4, { half: p.half, row: p.row, quiet: true, val: p.val });
         if (part) { if (p.on) part.st.on = 1; if (Array.isArray(p.sw)) part.st.sw = p.sw.slice(0, 4); }
       }
     });
@@ -603,6 +626,8 @@
     });
     EL("#helpB").addEventListener("click", openHelp);
     const mm = EL("#missionMore"); if (mm) mm.addEventListener("click", openMission);
+    const mb = EL("#missionB"); if (mb) mb.addEventListener("click", openMission);
+    const cp = EL("#chipPower"); if (cp) cp.addEventListener("click", () => { window.EBAUB.setPower(!state.power); });
     updateMissionStats();
     EL("#modalX").addEventListener("click", closeModal);
     EL("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });

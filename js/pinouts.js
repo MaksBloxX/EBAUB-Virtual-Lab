@@ -31,6 +31,11 @@
           set(p.Q, g + "Q", "out", "output Q"); set(p.QN, g + "Q̅", "out", "output Q̅");
         });
         break;
+      case "timer555":
+        set(1, "GND", "gnd", "Ground"); set(2, "TRIG", "in", "trigger (joined to pin 6 for astable)");
+        set(3, "OUT", "out", "output — square wave"); set(4, "RESET", "en", "reset, active LOW (tie to +5 V)");
+        set(5, "CTRL", "in", "control voltage (leave open)"); set(6, "THR", "in", "threshold"); set(7, "DIS", "out", "discharge — joins R1 and R2"); set(8, "VCC", "vcc", "+5 V supply");
+        break;
       case "mux81": {
         const P = S.MUX81_PINOUT;
         for (let i = 0; i < 8; i++) set(P["D" + i], "D" + i, "in", "data input " + i);

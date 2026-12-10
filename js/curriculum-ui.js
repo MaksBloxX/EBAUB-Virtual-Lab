@@ -183,7 +183,7 @@
           </div>
         </div>
         <div class="build-side">
-          <div class="card">
+          <div class="card sumcard">
             <h4>📌 Wiring summary</h4>
             <div class="hint-list">
               ${(lab.apparatus || []).slice(0, 5).map((a) => `<div class="hint"><i style="background:#8b8576"></i><b>${a}</b></div>`).join("")}
@@ -285,9 +285,9 @@
       rows += `<tr data-row="${ri}">${ins}${outs}<td class="pass" data-pass="${ri}">·</td></tr>`;
     });
     return `
-      <div class="card">
+      <div class="card ttcard">
         <h4>Truth Table <span style="float:right;font-weight:600;letter-spacing:.04em;color:#7f9a89">সারিতে ক্লিক = switch সেট</span></h4>
-        <table class="tt"><thead><tr>${inCols}<th></th>${outCols}<th>✓</th></tr></thead><tbody>${rows}</tbody></table>
+        <table class="tt"><thead><tr>${inCols}${outCols}<th>✓</th></tr></thead><tbody>${rows}</tbody></table>
         <div class="ttlive"><span>নীল সারি = এখনকার switch · আউটপুট LED-এর সাথে মিলবে</span><span id="ttScore">0 / ${t.rows.length}</span></div>
       </div>`;
   }

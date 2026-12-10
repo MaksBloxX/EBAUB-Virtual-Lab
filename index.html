@@ -45,6 +45,7 @@
     <button class="ib" id="trayB" title="Parts tray — place ICs on the breadboard"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="10" rx="2"/><path d="M8 7V4m4 3V4m4 3V4M8 20v-3m4 3v-3m4 3v-3"/></svg></button>
     <button class="ib" id="saveB" title="Save circuit (JSON)"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg></button>
     <button class="ib hide-m" id="loadB" title="Load circuit (JSON)"><svg viewBox="0 0 24 24"><path d="M12 4v10m0 0 4-4m-4 4-4-4"/><path d="M5 17v3h14v-3"/></svg></button>
+    <button class="ib" id="missionB" title="Mission / লক্ষ্য" aria-label="Mission"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/></svg></button>
     <button class="ib" id="helpB" title="How it works / সাহায্য"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3A2.6 2.6 0 0 1 14.6 10c0 1.7-2.6 2-2.6 3.4M12 17h.01"/></svg></button>
   </div>
 </header>
@@ -118,9 +119,9 @@
 
     <!-- status (bottom left) -->
     <div class="vp-status" id="vpStatus">
-      <span><b id="msExp">0</b>/<span id="msTot">23</span> labs</span>
-      <span><b id="msWires">0</b> wires</span>
-      <span><b id="msParts">0</b> ICs</span>
+      <span><b><span id="msExp">0</span>/<span id="msTot">23</span></b>labs</span>
+      <span><b id="msWires">0</b>wires</span>
+      <span><b id="msParts">0</b>parts</span>
       <button class="btn sm" id="missionMore">Mission</button>
     </div>
 

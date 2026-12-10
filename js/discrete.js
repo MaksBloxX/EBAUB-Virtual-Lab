@@ -23,12 +23,25 @@
 
   const defOf = (type) => window.SIM.PART_DEFS[type] || window.SIM.IC_DEFS[type];
 
+  /* ── component values (click a resistor / capacitor to step through them) ── */
+  const R_VALUES = [100, 220, 330, 470, 1000, 2200, 4700, 10000, 22000, 47000, 100000, 470000, 1000000];
+  const C_VALUES = [1e-9, 10e-9, 100e-9, 1e-6, 4.7e-6, 10e-6, 47e-6, 100e-6, 470e-6];
+  const fmtR = (v) => (v >= 1e6 ? +(v / 1e6).toFixed(2) + "MΩ" : v >= 1e3 ? +(v / 1e3).toFixed(2) + "kΩ" : v + "Ω");
+  const fmtC = (v) => (v >= 1e-6 ? +(v * 1e6).toFixed(2) + "µF" : +(v * 1e9).toFixed(2) + "nF");
+  const BAND = ["#111111", "#7a3b12", "#d32f2f", "#e8752a", "#f2c21f", "#2e9e49", "#2b6fd6", "#8e44ad", "#8a8d93", "#f0f0f0"];
+  const bandsOf = (ohms) => {
+    const e = Math.floor(Math.log10(ohms)), d = Math.round(ohms / Math.pow(10, e - 1));
+    return [BAND[Math.floor(d / 10) % 10], BAND[d % 10], BAND[Math.max(0, Math.min(9, e - 1))]];
+  };
+  const valueText = (part) => (part.type === "res" ? fmtR(part.st.val || 330) : part.type === "cap" ? fmtC(part.st.val || 10e-6) : "");
+
   /* hover label for a leg */
   function legTip(part, pn) {
     const def = defOf(part.type);
     if (def.kind === "dipsw") return pn <= 4 ? `Switch ${pn} · output side` : `Switch ${9 - pn} · other side (join to +5 V)`;
     const nm = def.pinNames && def.pinNames[pn - 1];
-    return nm ? `${def.name === "LED" ? "LED" : def.name} ${nm}` : `${def.name} pin ${pn}`;
+    const v = valueText(part);
+    return nm ? `${def.name}${v ? " " + v : ""} · ${nm}` : `${def.name} pin ${pn}`;
   }
   function legRole(part, pn) {
     const def = defOf(part.type);
@@ -90,19 +103,45 @@
     const dir = (part.half || 0) === 0 ? -1 : 1;
     const xm = (p1.x + p2.x) / 2, y = p1.y;
     const L = p2.x - p1.x, bw = Math.min(26, L - 8);
+    const bands = bandsOf(part.st.val || 330);
+    const bx = -bw / 2;
     const inner = `
       <g transform="translate(${xm} ${y}) scale(1 ${-dir})">
-        <path d="M${-L / 2} 0 V-8 H${-bw / 2}" stroke="url(#dm)" stroke-width="1.7" fill="none" stroke-linejoin="round"/>
+        <path d="M${-L / 2} 0 V-8 H${bx}" stroke="url(#dm)" stroke-width="1.7" fill="none" stroke-linejoin="round"/>
         <path d="M${L / 2} 0 V-8 H${bw / 2}" stroke="url(#dm)" stroke-width="1.7" fill="none" stroke-linejoin="round"/>
-        <rect x="${-bw / 2}" y="-12.6" width="${bw}" height="9.2" rx="4" fill="#e3cfa0" stroke="#00000044" stroke-width=".5"/>
-        <rect x="${-bw / 2}" y="-12.6" width="${bw}" height="3.4" rx="2" fill="#ffffff" opacity=".28"/>
-        <rect x="${-bw / 2 + 4.2}" y="-12.6" width="2.4" height="9.2" fill="#e8752a"/>
-        <rect x="${-bw / 2 + 8.4}" y="-12.6" width="2.4" height="9.2" fill="#e8752a"/>
-        <rect x="${-bw / 2 + 12.6}" y="-12.6" width="2.4" height="9.2" fill="#7a3b12"/>
+        <rect x="${bx}" y="-12.6" width="${bw}" height="9.2" rx="4" fill="#e3cfa0" stroke="#00000044" stroke-width=".5"/>
+        <rect x="${bx}" y="-12.6" width="${bw}" height="3.4" rx="2" fill="#ffffff" opacity=".28"/>
+        <rect x="${bx + 4.2}" y="-12.6" width="2.4" height="9.2" fill="${bands[0]}"/>
+        <rect x="${bx + 8.4}" y="-12.6" width="2.4" height="9.2" fill="${bands[1]}"/>
+        <rect x="${bx + 12.6}" y="-12.6" width="2.4" height="9.2" fill="${bands[2]}"/>
         <rect x="${bw / 2 - 5.4}" y="-12.6" width="2.4" height="9.2" fill="#c9a63a"/>
-      </g>`;
-    const x0 = xm - L / 2 - 8, W = L + 16, y0 = dir < 0 ? y - 22 : y - 4, H = 26;
+      </g>
+      <text x="${xm}" y="${dir < 0 ? y - 16 : y + 22}" text-anchor="middle" font-family="Inter,Arial" font-weight="800" font-size="6.2" fill="#2b2f36" stroke="#ffffffcc" stroke-width="1.6" paint-order="stroke">${fmtR(part.st.val || 330)}</text>`;
+    const x0 = xm - L / 2 - 8, W = L + 16, y0 = dir < 0 ? y - 26 : y - 4, H = 30;
     return { html: svgEl(W, H, x0, y0, inner), hit: { x: xm - bw / 2, y: dir < 0 ? y - 13 : y + 4, w: bw, h: 9.5 } };
+  }
+
+  function capArt(part) {
+    const p1 = window.SIM.legPos(part, 1), p2 = window.SIM.legPos(part, 2);
+    const dir = (part.half || 0) === 0 ? -1 : 1;
+    const xm = (p1.x + p2.x) / 2, y = p1.y;
+    const id = "cg" + part.id;
+    const inner = `
+      <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#4a4d55"/><stop offset=".35" stop-color="#23252a"/><stop offset="1" stop-color="#0f1013"/></linearGradient></defs>
+      <g transform="translate(${xm} ${y}) scale(1 ${-dir})">
+        <path d="M-5.25 0 V-8" stroke="url(#dm)" stroke-width="1.7" fill="none"/>
+        <path d="M5.25 0 V-8" stroke="url(#dm)" stroke-width="1.7" fill="none"/>
+        <rect x="-9.5" y="-34" width="19" height="26" rx="2.6" fill="url(#${id})" stroke="#00000088" stroke-width=".6"/>
+        <ellipse cx="0" cy="-34" rx="9.5" ry="2.8" fill="#6b6f78"/>
+        <ellipse cx="0" cy="-34" rx="6.5" ry="1.7" fill="#9aa0aa"/>
+        <rect x="-9.5" y="-32" width="5.2" height="24" rx="1.6" fill="#c3c7cf"/>
+        <text x="-6.9" y="-26" text-anchor="middle" font-family="Arial" font-weight="900" font-size="6" fill="#444">−</text>
+        <text x="-6.9" y="-19" text-anchor="middle" font-family="Arial" font-weight="900" font-size="6" fill="#444">−</text>
+        <text x="-6.9" y="-12" text-anchor="middle" font-family="Arial" font-weight="900" font-size="6" fill="#444">−</text>
+        <path d="M-2.5 -33 V-9" stroke="#ffffff22" stroke-width="2"/>
+      </g>
+      <text x="${xm + 1.5}" y="${dir < 0 ? y - 15 : y + 18}" text-anchor="middle" transform="${dir < 0 ? "" : ""}" font-family="Inter,Arial" font-weight="800" font-size="5.6" fill="#e8eaee">${fmtC(part.st.val || 10e-6)}</text>`;
+    return { html: svgEl(50, 52, xm - 25, dir < 0 ? y - 44 : y - 4, inner), hit: { x: xm - 10, y: dir < 0 ? y - 36 : y + 8, w: 20, h: 28 } };
   }
 
   function swArt(part) {
@@ -187,6 +226,7 @@
     let art;
     if (part.type.startsWith("led")) art = ledArt(part, def);
     else if (part.type === "res") art = resArt(part);
+    else if (part.type === "cap") art = capArt(part);
     else if (part.type === "sw") art = swArt(part);
     else if (part.type === "vcc" || part.type === "gnd") art = stubArt(part);
     else if (part.type === "seg7") art = seg7Art(part);
@@ -204,7 +244,7 @@
     body.dataset.part = part.id;
     const h = art.hit;
     body.style.cssText = `position:absolute;left:${h.x}px;top:${h.y}px;width:${h.w}px;height:${h.h}px;pointer-events:auto;cursor:grab;border-radius:4px`;
-    body.title = def.name + " — " + def.desc + "\nDrag = move · Delete = remove" + (part.type === "sw" || part.type === "dipsw" ? " · click = flip" : "");
+    body.title = def.name + " — " + def.desc + "\nDrag = move · Delete = remove" + (part.type === "sw" || part.type === "dipsw" ? " · click = flip" : "") + (part.type === "res" || part.type === "cap" ? " · click = change value (" + valueText(part) + ")" : "");
     wrap.appendChild(body);
     layer.appendChild(wrap);
 
@@ -241,6 +281,13 @@
             const w = window.EBAUB.WIRING.toBoard(ev.clientX, ev.clientY);
             const i = clamp(Math.round((w.x - window.SIM.legPos(part, 8).x) / 10.5), 0, 3);
             part.st.sw[i] = part.st.sw[i] ? 0 : 1; blip(part.st.sw[i] ? 760 : 420, 40, 0.03); window.SIM.renderParts(); emit("change");
+          }
+          else if (part.type === "res" || part.type === "cap") {
+            const list = part.type === "res" ? R_VALUES : C_VALUES;
+            const i = list.findIndex((x) => Math.abs(x - part.st.val) / x < 0.01);
+            part.st.val = list[(i + 1) % list.length];
+            blip(520, 30, 0.03); window.SIM.renderParts(); emit("change");
+            toast((part.type === "res" ? "Resistor = " + fmtR(part.st.val) : "Capacitor = " + fmtC(part.st.val)) + " (আবার ক্লিক = পরের মান)", "", 1400);
           }
           if (window.EBAUB.selectPart) window.EBAUB.selectPart(part.id);
           return;
@@ -299,6 +346,7 @@
   }
 
   window.EBAUB.renderDiscrete = renderDiscrete;
+  window.EBAUB.fmtR = fmtR; window.EBAUB.fmtC = fmtC;
   window.EBAUB.paintDiscretes = paintDiscretes;
   on("simTick", paintDiscretes);
   on("parts", () => setTimeout(paintDiscretes, 0));

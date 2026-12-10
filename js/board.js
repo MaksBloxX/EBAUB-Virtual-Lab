@@ -494,7 +494,7 @@
     buildDB(EL("#dbA"), "DBA", "A");
     buildDB(EL("#dbB"), "DBB", "B");
     ELS("#board .pin[data-node]").forEach((el) => registerPin(el, el.dataset.node, el.dataset.pin || ""));
-    EL("#dvmGhost").innerHTML = segSVG("8888", { h: 58, on: "rgba(141,255,176,.075)", off: "rgba(141,255,176,.045)", glow: false });
+    EL("#dvmGhost").innerHTML = segSVG("8888", { h: 48, on: "rgba(141,255,176,.075)", off: "rgba(141,255,176,.045)", glow: false });
     initKnobs();
     initSwitches();
     initTips();

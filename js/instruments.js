@@ -127,21 +127,26 @@
   }
 
   /* ═════════ speaker ═════════ */
-  let spkCache = 0;
+  let spkCache = 0, spkLast = -9;
   function paintSpeaker() {
     const a = window.SIM.valOf("SPK_P"), b = window.SIM.valOf("SPK_N");
-    let hz = 0, onNow = false;
+    const now = performance.now() / 1000;
+    let hz = 0;
     if (state.power && a !== null && b !== null) {
       const dif = Math.abs(a - b);
       if (dif >= 1.6) {
+        spkLast = now;                       // a fast square wave is only HIGH on some frames — keep "active" for a moment
         hz = 220 + dif * 90;
-        // allow digital LFO-ish frequency from FG range
-        if (window.SIM.fgNow !== null) hz = 120 + window.SIM.fgNow * 160;
-        onNow = true;
+        const net = window.SIM.netOfNode("SPK_P");
+        if (net && net.members.some((m) => m === "FG_OUT" || m === "FG_SINE" || m === "FG_TRI")) {
+          hz = clamp(window.EBAUB.RANGES[state.range] * (state.fine || 1), 100, 4000);   // pitch follows the generator
+        }
       }
     }
-    if (onNow !== !!spkCache || (onNow && Math.abs(hz - spkCache) > 30)) {
-      spkCache = hz;
+    const onNow = state.power && now - spkLast < 0.2;
+    if (onNow && hz === 0) hz = spkCache || 440;
+    if (onNow !== !!spkCache || (onNow && hz && Math.abs(hz - spkCache) > 30)) {
+      spkCache = onNow ? hz : 0;
       window.EBAUB.tone(hz, onNow, 0.024);
       const w = EL("#spkWave");
       if (w) w.classList.toggle("on", onNow);

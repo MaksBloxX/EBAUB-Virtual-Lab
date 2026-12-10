@@ -278,6 +278,21 @@
     return false;
   }
 
+  /* wires never intercept the mouse (so a wire lying across a hole cannot block that hole);
+     we test the wire strokes by hand when the click did not land on a pin */
+  function wireGroupAt(cx, cy) {
+    const layer = EL("#wireLayer");
+    if (!layer || !layer.createSVGPoint) return null;
+    const tp = toBoard(cx, cy), pt = layer.createSVGPoint();
+    pt.x = tp.x; pt.y = tp.y;
+    const groups = ELS("g.wgroup", layer);
+    for (let i = groups.length - 1; i >= 0; i--) {
+      const p = groups[i].querySelector("path.wire");
+      if (p && p.isPointInStroke(pt)) return groups[i];
+    }
+    return null;
+  }
+
   function init() {
     W.wiresLayer = EL("#wireLayer");
     const board = EL("#board");
@@ -324,10 +339,20 @@
       if (board.dataset.skipClick || MODE.pan) return;
       const pin = pinOf(e.target);
       if (!pin) {
-        if (!e.target.closest("#wireLayer .wgroup")) { selectWire(null); if (W.from && !e.target.closest(".mod,.bbplate")) { setSelected(null); clearGhost(); } }
+        const g = MODE.wire ? null : wireGroupAt(e.clientX, e.clientY);   // pins always win over a wire that passes over them
+        if (g) { selectWire(g.dataset.wid); return; }
+        selectWire(null);
+        if (W.from && !e.target.closest(".mod,.bbplate")) { setSelected(null); clearGhost(); }
         return;
       }
       selectPin(pin.dataset.pinId);
+    });
+    /* hover highlight for wires (only when the pointer is not on a pin) */
+    let hoverG = null;
+    board.addEventListener("pointermove", (e) => {
+      if (MODE.pan || MODE.wire || W.from || W.dragging) { if (hoverG) { hoverG.classList.remove("hover"); hoverG = null; } return; }
+      const g = pinOf(e.target) ? null : wireGroupAt(e.clientX, e.clientY);
+      if (g !== hoverG) { if (hoverG) hoverG.classList.remove("hover"); hoverG = g; if (g) g.classList.add("hover"); board.style.cursor = g ? "pointer" : ""; }
     });
     /* rubber-band while a first pin is chosen */
     board.addEventListener("pointermove", (e) => {

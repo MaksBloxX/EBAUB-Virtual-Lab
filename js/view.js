@@ -95,7 +95,7 @@
   }
 
   /* ── pointer interaction ── */
-  const IGNORE = ".pin,.hole,.knob,.bat,.pbtn,.dipbody,.wgroup,.dpart,button,input,select,textarea,.databar,.vp-tools,.vp-zoom,.vp-status,#partsPanel,.mglass";
+  const IGNORE = ".pin,.hole,.knob,.bat,.rocker,.pbtn,.dipbody,.wgroup,.dpart,.icleg,button,input,select,textarea,.databar,.vp-tools,.vp-zoom,.vp-status,#partsPanel,.mglass";
   function init() {
     vp = EL("#viewport"); board = EL("#board"); label = EL("#vzl");
     updateLimits();
@@ -133,10 +133,8 @@
       const onControl = e.target.closest(IGNORE);
       const wantPan = e.button === 1 || spaceDown.on || panTool() || (e.button === 0 && !onControl);
       if (!wantPan || e.button === 2) return;
-      e.preventDefault();
       cancelAnimationFrame(anim);
-      vp.setPointerCapture(e.pointerId);
-      pan = { sx: e.clientX, sy: e.clientY, x: v.x, y: v.y, moved: false };
+      pan = { sx: e.clientX, sy: e.clientY, x: v.x, y: v.y, moved: false, id: e.pointerId };
     });
     vp.addEventListener("pointermove", (e) => {
       if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, toLocal(e));
@@ -155,7 +153,7 @@
       if (!pan) return;
       const dx = e.clientX - pan.sx, dy = e.clientY - pan.sy;
       if (!pan.moved && dx * dx + dy * dy < 9) return;
-      if (!pan.moved) { pan.moved = true; vp.classList.add("panning"); auto = false; }
+      if (!pan.moved) { pan.moved = true; vp.classList.add("panning"); auto = false; try { vp.setPointerCapture(pan.id); } catch (err) { /* ignore */ } }
       v.x = pan.x + dx; v.y = pan.y + dy; apply();
     });
     const up = (e) => {

@@ -233,9 +233,8 @@ body.mode-pan #viewport{cursor:grab}
 /* ── DVM ──────────────────────────────────────────────────── */
 .dvm-glass{position:absolute;width:210px;height:80px;background:linear-gradient(180deg,#0b0d0b,#050605);
   border:2px solid #2a2c2b;border-radius:3px;box-shadow:inset 0 0 22px rgba(120,255,140,.05), inset 0 4px 10px #000;overflow:hidden}
-.dvm-ghost{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.dvm-ghost{position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;padding-right:10px}
 #dvmScreen{position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;padding-right:10px}
-.dvm-ghost .seg-svg,#dvmScreen .seg-svg{height:58px}
 #dvmScreen .lcd-range{position:absolute;left:6px;top:4px;font:700 9px/1 "Inter",sans-serif;color:#6fae80;letter-spacing:.08em}
 #dvmScreen .lcd-tag{position:absolute;right:6px;top:4px;font:700 8px/1 "Inter",sans-serif;color:#3f5c46;letter-spacing:.1em}
 .dvm-mode{transition:color .12s}
@@ -280,8 +279,8 @@ body.placing #bbHost{cursor:copy}
 /* ── wires ────────────────────────────────────────────────── */
 #wireLayer,#ghostLayer{position:absolute;left:0;top:0;width:1522px;height:1351px;pointer-events:none;z-index:40;overflow:visible}
 #ghostLayer{z-index:41}
-#wireLayer path.wire{pointer-events:stroke;cursor:pointer}
-#wireLayer path.wire:hover{filter:drop-shadow(0 0 5px rgba(255,255,255,.55)) brightness(1.15)}
+#wireLayer path.wire{pointer-events:none}
+#wireLayer g.wgroup.hover path.wire{filter:drop-shadow(0 0 5px rgba(255,255,255,.6)) brightness(1.15)}
 #wireLayer g.wgroup.hot path.wire{filter:drop-shadow(0 0 6px var(--glow,rgba(240,201,75,.9)))}
 #wireLayer g.wgroup.sel path.wire{filter:drop-shadow(0 0 7px #fff3a0) brightness(1.25)}
 #wireLayer circle.wjack{pointer-events:none}
@@ -306,7 +305,7 @@ body.mode-wire #wireLayer path.wire,body.mode-pan #wireLayer path.wire{pointer-e
 .vp-zoom .wide{font-size:11px;font-weight:700;height:30px}
 .vsep{width:70%;height:1px;background:var(--line);margin:3px 0}
 .vp-status{left:10px;bottom:10px;flex-direction:column;gap:5px;padding:8px 6px;width:62px;font:600 10px/1.1 "Inter",sans-serif;color:#a8a294;text-align:center}
-.vp-status span{display:block}
+.vp-status>span{display:block;white-space:nowrap}
 .vp-status b{display:block;color:var(--gold);font-size:14px;margin-bottom:1px}
 .vp-status .btn{width:100%;padding:5px 0;font-size:10px;height:auto}
 #vpHint{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:19;font:600 11px/1 "Inter",sans-serif;color:#8a8474;
@@ -353,11 +352,11 @@ body.mode-wire #wireLayer path.wire,body.mode-pan #wireLayer path.wire{pointer-e
 }
 
 /* ═══ wide screens: dock becomes a right-hand side panel (board gets the full height) ═══ */
-@media (min-width:1100px) and (min-height:560px){
+@media (min-width:880px) and (min-height:360px){
   body{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr)}
   #topbar{grid-column:1 / -1}
   #stage{grid-column:1;grid-row:2;padding:0 8px 10px 10px}
-  #dock{grid-column:2;grid-row:2;width:var(--dockW,470px);height:auto;margin:0 10px 10px 0;transition:width .22s ease}
+  #dock{grid-column:2;grid-row:2;width:var(--dockW);height:auto;margin:0 10px 10px 0;transition:width .22s ease}
   #dock.folded{width:54px;height:auto}
   #dock.folded .dt{display:none}
   #dock.folded .dock-body{display:none}
@@ -367,18 +366,21 @@ body.mode-wire #wireLayer path.wire,body.mode-pan #wireLayer path.wire{pointer-e
   .dock-tabs{flex-wrap:wrap;row-gap:4px}
   .dt{padding:0 10px;height:28px;font-size:12px}
   .dt em{display:none}
-  #tab-exp.active{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);gap:10px}
-  .exp-list{display:none}
-  .exp-pick{display:flex}
-  .exp-grid{grid-template-columns:1fr}
+  #tab-exp.active{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:10px}
+  #tab-exp .exp-list{display:none}
+  #tab-exp .exp-pick{display:flex}
+  .exp-grid{display:flex;flex-direction:column;gap:12px}
+  .exp-grid .build-side{order:-1;display:flex;flex-direction:column;gap:12px}      /* truth table + LED result first */
+  .build-side .ttcard{order:0}
+  .build-side .sumcard{order:9}
   .exp-head{flex-direction:column;align-items:stretch;gap:8px}
   .exp-actions{flex-wrap:wrap}
   .exp-head h3{font-size:16px}
   #toast{bottom:74px;left:calc(50% - 235px)}
   /* reading a lab keeps the panel on the right (never jumps over the board) */
-  body.learn-mode #dock{position:relative;left:auto;right:auto;top:auto;bottom:auto;margin:0 10px 10px 0;width:var(--dockW,470px);box-shadow:none}
+  body.learn-mode #dock{position:relative;left:auto;right:auto;top:auto;bottom:auto;margin:0 10px 10px 0;width:var(--dockW);box-shadow:none}
 }
-@media (min-width:1500px) and (min-height:560px){ :root{--dockW:520px} }
+
 
 .part{position:relative}
 .part .pinfo{margin-left:auto;flex:0 0 auto;width:26px;height:26px;border-radius:7px;display:grid;place-items:center;font:800 12px "Inter",sans-serif;color:#9d9788;border:1px solid rgba(255,255,255,.1)}
@@ -406,3 +408,16 @@ table.tt tbody tr:hover td{background:rgba(255,255,255,.04)}
 table.tt tbody tr.live td{background:rgba(74,163,255,.16);box-shadow:inset 0 1px 0 rgba(74,163,255,.5),inset 0 -1px 0 rgba(74,163,255,.5)}
 td.exp-out.liveval{color:#9fb0cc;font-weight:800}
 td.exp-out.liveval.lit1{color:#7dffa6;text-shadow:0 0 10px rgba(80,255,140,.8)}
+
+/* dock width follows the screen; short screens get a slimmer top bar */
+:root{--dockW:clamp(340px,36vw,500px)}
+@media (max-height:600px){ :root{--topH:46px} .brand .bt span{display:none} .brand .logo-wrap{transform:scale(.85)} }
+#chipPower{cursor:pointer}
+
+@media (min-width:880px) and (min-height:360px){
+  #dock{min-width:0;overflow:hidden}
+  #dock .dock-body,#currMain{min-width:0;overflow-x:hidden}
+  .curr-brand{flex-wrap:wrap}
+  .exp-head .exp-actions .btn{flex:1 1 auto}
+  #currMain .exp-grid,#currMain .card{min-width:0}
+}

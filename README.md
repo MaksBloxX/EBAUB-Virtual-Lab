@@ -26,6 +26,17 @@ live measurements and auto-checked tests.
 
 ---
 
+## ✨ v2.3 — bug-fix release + 555 timer
+
+* **Fixed:** power rocker did nothing when clicked (the pan engine swallowed the click) — all controls are now exempt from panning.
+* **Fixed:** lab chooser was invisible in the side panel (CSS order); the side panel now starts at 880 px wide so small / scaled laptop screens get it too.
+* **Fixed:** Mission / Help could be hidden under the lab sheet — there is now a Mission button in the top bar; the power chip in the top bar toggles power.
+* **Fixed:** placing an IC / LED by click — the Parts panel covered the breadboard. It now hides as soon as you pick (or start dragging) a part.
+* **Fixed:** a wire lying across a hole no longer blocks that hole (wires are picked by hand-testing the stroke only when no pin is under the pointer).
+* **Fixed:** 74193 / 74160 counted once at power-up; truth-table header columns were misaligned; DVM digits were mis-sized; speaker indicator flickered for fast waves.
+* **New:** NE555 timer (astable), capacitor, resistor values (click to change) with real colour bands, and the lab *555 flasher — red/green traffic light*.
+* The Circuit Doctor no longer warns about the unused gates of a quad IC.
+
 ## ✨ v2.2 — parts, wires, labs
 
 * **IC orientation like a real DIP**: notch on the left, **pin 1 at the bottom-left**, numbers run counter-clockwise (so pin 14 / VCC is top-left).
